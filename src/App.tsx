@@ -13,6 +13,8 @@ import {
   createBlankProject,
   createProjectFromAnimePreset,
   extractMediaClipFromFile,
+  describeSkippedImports,
+  isUnsupportedMediaError,
   loadProjectsWithStatus,
   rehydrateProjectsMedia,
   saveProjects,
@@ -316,21 +318,39 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Autosave waits for a short pause in editing instead of rewriting every project on each
+  // slider tick. Pending edits are flushed immediately when the app is hidden or closed.
+  const AUTOSAVE_DELAY_MS = 700;
+  const autosaveTimerRef = useRef<number | null>(null);
+
+  const cancelPendingAutosave = () => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     if (isTrackingActiveRef.current) return;
-    applySaveResult(saveProjects(projects));
+    cancelPendingAutosave();
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      applySaveResult(saveProjects(projectsRef.current));
+    }, AUTOSAVE_DELAY_MS);
   }, [projects]);
 
   const handleTrackingActiveChange = (active: boolean) => {
     const wasActive = isTrackingActiveRef.current;
     isTrackingActiveRef.current = active;
     if (wasActive && !active) {
+      cancelPendingAutosave();
       applySaveResult(saveProjects(projectsRef.current));
     }
   };
 
   useEffect(() => {
     const flushSave = () => {
+      cancelPendingAutosave();
       applySaveResult(saveProjects(projectsRef.current));
     };
     const handleVisibility = () => {
@@ -343,6 +363,7 @@ export default function App() {
       window.removeEventListener('pagehide', flushSave);
       window.removeEventListener('beforeunload', flushSave);
       document.removeEventListener('visibilitychange', handleVisibility);
+      flushSave();
     };
   }, []);
 
@@ -365,13 +386,23 @@ export default function App() {
     upsertAndOpenProject(fresh);
   };
 
-  const handleImportFiles = async (files: FileList, ratio: AspectRatio) => {
+  const handleImportFiles = async (files: FileList | File[], ratio: AspectRatio) => {
+    // Copy the selection synchronously: a FileList is live and empties when the picker input is reset.
+    const fileList = Array.from(files);
     setIsImporting(true);
     try {
       const importedClips: VideoClip[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const clip = await extractMediaClipFromFile(files[i]);
-        importedClips.push(clip);
+      const skippedNames: string[] = [];
+      for (let i = 0; i < fileList.length; i++) {
+        try {
+          importedClips.push(await extractMediaClipFromFile(fileList[i]));
+        } catch (err) {
+          if (!isUnsupportedMediaError(err)) throw err;
+          skippedNames.push(fileList[i].name);
+        }
+      }
+      if (skippedNames.length > 0) {
+        setStorageNotice(describeSkippedImports(skippedNames));
       }
       if (importedClips.length > 0) {
         const hasLargeFile = importedClips.some(
@@ -380,7 +411,9 @@ export default function App() {
         const hasIdbErr = importedClips.some(
           (c) => c.mediaStorageStatus === 'session_only_error'
         );
-        if (hasLargeFile) {
+        if (skippedNames.length > 0) {
+          // Keep the skipped-files notice visible; it matters more than storage mode.
+        } else if (hasLargeFile) {
           setStorageNotice(
             'Media over 120 MB stays active in this session only. Your timeline edits save automatically, and you can relink the file after reload.'
           );

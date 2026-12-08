@@ -175,7 +175,7 @@ interface ToolInspectorProps {
   onUpdateTextOverlay: (id: string, patch: Partial<TextOverlay>) => void;
   onDeleteTextOverlay: (id: string) => void;
   onAddBuiltinAudio: (trackId: BuiltinTrackId, targetTrack: AudioTrackId) => void;
-  onImportAudioFiles: (files: FileList, targetTrack: AudioTrackId) => void;
+  onImportAudioFiles: (files: FileList | File[], targetTrack: AudioTrackId) => void;
   onUpdateAudioClip: (id: string, patch: Partial<AudioClip>) => void;
   onSplitAudioClip: (id: string) => void;
   onTrimAudioAtPlayhead: (id: string, edge: 'left' | 'right') => void;
@@ -363,7 +363,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
         className="sr-only"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            onImportAudioFiles(e.target.files, targetAudioTrack);
+            onImportAudioFiles(Array.from(e.target.files), targetAudioTrack);
             e.target.value = '';
           }
         }}

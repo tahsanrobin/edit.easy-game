@@ -1103,7 +1103,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const ticksCount = Math.ceil(timelineLength);
 
   return (
-    <div className="bg-[#0b0914] border-b border-white/10 flex flex-col select-none shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] relative">
+    <div className="bg-[#0b0914] border-b border-white/10 flex flex-col select-none shrink-0 lg:shrink lg:flex-1 lg:min-h-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] relative">
       {/* Timeline Action Bar */}
       <div className="px-2.5 sm:px-3 py-1.5 border-b border-white/8 bg-[#0e0b1a]/80 flex items-center justify-between gap-1.5 overflow-x-auto studio-scroll">
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1358,7 +1358,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       )}
 
       {/* Multi-Track Scrollable Area */}
-      <div className="flex min-w-0 max-h-[215px] sm:max-h-[268px] lg:max-h-[310px] overflow-y-auto studio-scroll">
+      <div className="flex min-w-0 max-h-[26dvh] sm:max-h-[268px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto studio-scroll">
         {/* Sticky Left Track Header Column with Lock Controls */}
         <div className="w-16 sm:w-[70px] shrink-0 bg-[#090710]/95 border-r border-white/8 flex flex-col pt-7 pb-2 px-1 gap-1.5 sticky left-0 z-10 backdrop-blur-sm">
           {showV4 &&

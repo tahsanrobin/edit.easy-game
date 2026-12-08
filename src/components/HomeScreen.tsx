@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -30,7 +30,7 @@ interface HomeScreenProps {
   defaultAspectRatio: AspectRatio;
   onChangeDefaultAspectRatio: (ratio: AspectRatio) => void;
   onCreateNewProject: (ratio: AspectRatio) => void;
-  onImportFiles: (files: FileList, ratio: AspectRatio) => void;
+  onImportFiles: (files: FileList | File[], ratio: AspectRatio) => void;
   onOpenProject: (project: Project) => void;
   onSelectAnimePreset: (preset: AnimePresetItem, ratio: AspectRatio) => void;
   onSelectTemplate: (template: TemplatePresetItem) => void;
@@ -73,6 +73,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [activeNavSection, setActiveNavSection] = useState<'studio' | 'anime' | 'templates'>('studio');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    cancelDeleteRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingDelete(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingDelete]);
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    onDeleteProject(pendingDelete.id);
+    setPendingDelete(null);
+  };
 
   const handleTriggerImport = () => {
     fileInputRef.current?.click();
@@ -80,7 +98,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      onImportFiles(e.target.files, defaultAspectRatio);
+      onImportFiles(Array.from(e.target.files), defaultAspectRatio);
       e.target.value = '';
     }
   };
@@ -448,7 +466,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                           aria-label={`Delete ${project.title}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onDeleteProject(project.id);
+                            setPendingDelete(project);
                           }}
                           className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[#8f86ad] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                         >
@@ -607,6 +625,57 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <span className="text-[11px] font-medium whitespace-nowrap">Import</span>
         </button>
       </nav>
+
+      {/* Delete confirmation: deleting also removes this project's imported media from browser storage */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-project-title"
+            aria-describedby="delete-project-desc"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[#100c1c] border border-white/10 shadow-[0_0_44px_rgba(139,92,246,0.22)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5"
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 shrink-0 rounded-xl bg-rose-500/12 border border-rose-400/30 flex items-center justify-center">
+                <Trash2 className="w-5 h-5 text-rose-400" />
+              </span>
+              <div className="min-w-0">
+                <h3 id="delete-project-title" className="font-display text-lg font-bold text-white">
+                  Delete project?
+                </h3>
+                <p id="delete-project-desc" className="mt-1 text-sm text-[#b7aed6] break-words">
+                  <span className="text-white font-semibold">“{pendingDelete.title}”</span> will be permanently
+                  deleted from this device, along with imported media that no other project uses. This can't be
+                  undone.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                ref={cancelDeleteRef}
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="min-h-[44px] rounded-xl bg-[#1a1430] hover:bg-[#231b40] border border-white/10 text-sm font-semibold text-white transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDelete}
+                className="min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

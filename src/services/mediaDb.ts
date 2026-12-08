@@ -22,6 +22,29 @@ function openDb(): Promise<IDBDatabase> {
 
 export const MAX_IDB_BLOB_BYTES = 120 * 1024 * 1024; // 120 MB safe mobile browser limit
 
+let persistRequest: Promise<boolean> | null = null;
+
+/**
+ * Ask the browser to keep this site's storage (imported media) instead of evicting it when the
+ * device runs low on space. Chrome on Android grants or denies this silently (no prompt), so it
+ * is requested once per session, after media is first saved. Resolves true when storage is
+ * persistent; never throws.
+ */
+export function requestPersistentStorage(): Promise<boolean> {
+  if (persistRequest) return persistRequest;
+  persistRequest = (async () => {
+    try {
+      const storage = typeof navigator !== 'undefined' ? navigator.storage : undefined;
+      if (!storage || typeof storage.persist !== 'function') return false;
+      if (typeof storage.persisted === 'function' && (await storage.persisted())) return true;
+      return await storage.persist();
+    } catch {
+      return false;
+    }
+  })();
+  return persistRequest;
+}
+
 export interface SaveMediaResult {
   persisted: boolean;
   reason?: 'too_large' | 'storage_error';
@@ -41,6 +64,7 @@ export async function saveMediaBlob(mediaId: string, blob: Blob): Promise<SaveMe
       tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
     });
     db.close();
+    void requestPersistentStorage();
     return { persisted: true };
   } catch {
     // Graceful fallback if IndexedDB is blocked or quota exceeded on mobile

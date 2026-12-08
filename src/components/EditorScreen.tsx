@@ -39,6 +39,7 @@ import {
   getTotalTimelineDuration,
   MediaCache,
   renderClipAnalysisFrame,
+  splitClipKeyframes,
 } from '../services/videoCompositor';
 import { audioEngine } from '../services/audioEngine';
 import {
@@ -80,6 +81,8 @@ import {
 import {
   extractAudioFile,
   extractMediaClipFromFile,
+  describeSkippedImports,
+  isUnsupportedMediaError,
   getProjectMediaIssues,
 } from '../services/projectStorage';
 import { cloneColorGrade } from '../services/presetStorage';
@@ -118,6 +121,21 @@ interface EditorScreenProps {
   onDismissStorageNotice?: () => void;
   onBackHome: () => void;
   onOpenDeviceTest: () => void;
+}
+
+/** How many edits Undo can step back through. */
+const UNDO_HISTORY_LIMIT = 50;
+/** Rapid changes from the same text field/slider (typing, arrow keys) within this window form one undo step. */
+const UNDO_COALESCE_MS = 1000;
+const COALESCING_INPUT_TYPES = new Set(['range', 'text', 'number', 'color', 'search', 'url', 'email']);
+
+function isCoalescingControl(target: EventTarget | null): boolean {
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  return (
+    typeof HTMLInputElement !== 'undefined' &&
+    target instanceof HTMLInputElement &&
+    COALESCING_INPUT_TYPES.has(target.type)
+  );
 }
 
 export const EditorScreen: React.FC<EditorScreenProps> = ({
@@ -182,6 +200,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const audioClipsRef = useRef(resolvedTimeline.audioClips);
   const projectRef = useRef(project);
   const gestureUndoSnapshotRef = useRef<Project | null>(null);
+  // Slider drag in progress: the project as it was when the finger/mouse went down.
+  const controlGestureSnapshotRef = useRef<Project | null>(null);
+  // Most recent native input event (captured before React handles it) and last undo source.
+  const lastInputEventRef = useRef<{ target: EventTarget | null; at: number }>({ target: null, at: 0 });
+  const lastUndoSourceRef = useRef<{ target: EventTarget | null; at: number }>({ target: null, at: 0 });
   const decodingWaveformIdsRef = useRef(new Set<string>());
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastScopeSampleRef = useRef(0);
@@ -199,11 +222,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const stickerOverlays = useMemo(() => project.stickerOverlays ?? [], [project.stickerOverlays]);
   const lockedTracks = useMemo(() => project.lockedTracks ?? [], [project.lockedTracks]);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, durationMs?: number) => {
     setToastMsg(msg);
+    // Longer messages (e.g. skipped-file warnings) stay up long enough to read.
+    const ms = durationMs ?? (msg.length > 60 ? 6500 : 2400);
     window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2400);
+    }, ms);
   };
 
   const guardTrackUnlocked = (track: TimelineTrackId): boolean => {
@@ -395,9 +420,20 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
   const commitChange = (updater: (prev: Project) => Project, recordUndo = true) => {
     const current = projectRef.current;
-    if (recordUndo) {
-      setUndoStack((stack) => pushUndoSnapshot(stack, current));
-      setRedoStack([]);
+    if (recordUndo && !controlGestureSnapshotRef.current) {
+      // While a slider is being dragged, the undo step is recorded once on release instead.
+      // Otherwise merge rapid changes from the same text field/slider into one undo step.
+      const now = performance.now();
+      const lastInput = lastInputEventRef.current;
+      const source =
+        isCoalescingControl(lastInput.target) && now - lastInput.at < 100 ? lastInput.target : null;
+      const lastUndo = lastUndoSourceRef.current;
+      const coalesce = source !== null && lastUndo.target === source && now - lastUndo.at < UNDO_COALESCE_MS;
+      if (!coalesce) {
+        setUndoStack((stack) => pushUndoSnapshot(stack, current, UNDO_HISTORY_LIMIT));
+        setRedoStack([]);
+      }
+      lastUndoSourceRef.current = { target: source, at: now };
     }
     const next = {
       ...updater(current),
@@ -406,6 +442,39 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     projectRef.current = next;
     onUpdateProject(next);
   };
+
+  // One undo step per slider drag: snapshot on pointer down, record it on release if anything changed.
+  useEffect(() => {
+    const onInput = (e: Event) => {
+      lastInputEventRef.current = { target: e.target, at: performance.now() };
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement && t.type === 'range' && !controlGestureSnapshotRef.current) {
+        controlGestureSnapshotRef.current = projectRef.current;
+      }
+    };
+    const onPointerEnd = () => {
+      const before = controlGestureSnapshotRef.current;
+      if (!before) return;
+      controlGestureSnapshotRef.current = null;
+      lastUndoSourceRef.current = { target: null, at: 0 };
+      if (before !== projectRef.current) {
+        setUndoStack((stack) => pushUndoSnapshot(stack, before, UNDO_HISTORY_LIMIT));
+        setRedoStack([]);
+      }
+    };
+    window.addEventListener('input', onInput, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    return () => {
+      window.removeEventListener('input', onInput, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerEnd, true);
+      window.removeEventListener('pointercancel', onPointerEnd, true);
+    };
+  }, []);
 
   const handleTimelineGestureStart = () => {
     if (!gestureUndoSnapshotRef.current) {
@@ -417,7 +486,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     const before = gestureUndoSnapshotRef.current;
     gestureUndoSnapshotRef.current = null;
     if (!before || before === projectRef.current) return;
-    setUndoStack((stack) => finishGestureUndoSnapshot(before, projectRef.current, stack, redoStack).undoStack);
+    setUndoStack(
+      (stack) =>
+        finishGestureUndoSnapshot(before, projectRef.current, stack, redoStack, UNDO_HISTORY_LIMIT).undoStack
+    );
     setRedoStack([]);
   };
 
@@ -430,8 +502,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleUndo = () => {
-    const res = stepUndoHistory(projectRef.current, undoStack, redoStack);
+    const res = stepUndoHistory(projectRef.current, undoStack, redoStack, UNDO_HISTORY_LIMIT);
     if (!res.nextProject) return;
+    lastUndoSourceRef.current = { target: null, at: 0 };
     setUndoStack(res.undoStack);
     setRedoStack(res.redoStack);
     projectRef.current = res.nextProject;
@@ -439,8 +512,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleRedo = () => {
-    const res = stepRedoHistory(projectRef.current, undoStack, redoStack);
+    const res = stepRedoHistory(projectRef.current, undoStack, redoStack, UNDO_HISTORY_LIMIT);
     if (!res.nextProject) return;
+    lastUndoSourceRef.current = { target: null, at: 0 };
     setUndoStack(res.undoStack);
     setRedoStack(res.redoStack);
     projectRef.current = res.nextProject;
@@ -777,6 +851,21 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 id: c.id,
                 track: c.track,
                 startTime: c.startTime,
+                groupId: c.groupId,
+                // Keep the clip's length on the timeline (templates rely on it); shorter
+                // media is used in full.
+                trimStart: 0,
+                trimEnd: Number(
+                  Math.min(
+                    replacement.originalDuration,
+                    Math.max(0.1, c.trimEnd - c.trimStart)
+                  ).toFixed(3)
+                ),
+                speed: c.speed,
+                volume: c.volume,
+                opacity: c.opacity,
+                scale: c.scale,
+                motionTrackAttachment: cloneMotionTrackAttachment(c.motionTrackAttachment),
                 filter: c.filter,
                 filterIntensity: c.filterIntensity,
                 colorGrade: c.colorGrade,
@@ -795,8 +884,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         ),
       }));
       showToast(`Replaced clip with ${replacement.name}`);
-    } catch {
-      showToast('Could not replace selected clip');
+    } catch (err) {
+      showToast(
+        isUnsupportedMediaError(err)
+          ? describeSkippedImports([file.name])
+          : 'Could not replace selected clip'
+      );
     }
   };
 
@@ -1097,7 +1190,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     commitChange((prev) => {
       const idx = prev.videoClips.findIndex((c) => c.id === activeSpan.clip.id);
       if (idx === -1) return prev;
-      const sourceKeyframes = activeSpan.clip.keyframes ?? [];
+      // Insert a keyframe at the cut on both halves so animation doesn't jump at the split.
+      const splitKeyframes = splitClipKeyframes(activeSpan.clip, splitOffsetTimeline, (half, i) =>
+        half === 'first' ? `kf_${splitTs}_a_${i}` : `kf_${splitTs}_split_${i}`
+      );
+      const hasKeyframes = (activeSpan.clip.keyframes ?? []).length > 0;
       const firstHalf: VideoClip = {
         ...activeSpan.clip,
         chromaKey: cloneChromaKey(activeSpan.clip.chromaKey),
@@ -1108,7 +1205,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         animeFx: { ...activeSpan.clip.animeFx },
         motionTrackAttachment: cloneMotionTrackAttachment(activeSpan.clip.motionTrackAttachment),
         trimEnd: splitMediaTime,
-        keyframes: sourceKeyframes.filter((kf) => kf.time <= splitOffsetTimeline),
+        keyframes: hasKeyframes ? splitKeyframes.first : activeSpan.clip.keyframes,
       };
       const secondHalf: VideoClip = {
         ...activeSpan.clip,
@@ -1129,13 +1226,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             : Number(currentTime.toFixed(1)),
         transitionIn: 'none',
         transitionIntensity: 75,
-        keyframes: sourceKeyframes
-          .filter((kf) => kf.time > splitOffsetTimeline)
-          .map((kf, kfIdx) => ({
-            ...kf,
-            id: `kf_${splitTs}_split_${kfIdx}`,
-            time: Number((kf.time - splitOffsetTimeline).toFixed(2)),
-          })),
+        keyframes: hasKeyframes ? splitKeyframes.second : activeSpan.clip.keyframes,
       };
       const nextClips = [...prev.videoClips];
       nextClips.splice(idx, 1, firstHalf, secondHalf);
@@ -1293,6 +1384,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleAddVfxLayer = (type: VfxEffectType) => {
+    // New layers go on FX1 (the default VFX track), so respect its lock like other add actions.
+    if (!guardTrackUnlocked('FX1')) return;
     const meta = VFX_CATALOG.find((v) => v.type === type);
     const layer: VfxLayer = {
       id: `vfx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1412,6 +1505,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleAddBuiltinAudio = (trackId: BuiltinTrackId, targetTrack: AudioTrackId) => {
+    if (!guardTrackUnlocked(targetTrack)) return;
     const meta = BUILTIN_AUDIO_TRACKS.find((t) => t.id === trackId);
     if (!meta) return;
     const baseDur =
@@ -1445,7 +1539,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     showToast(`Added ${meta.title} to ${targetTrack}`);
   };
 
-  const handleImportAudioFiles = async (files: FileList, targetTrack: AudioTrackId) => {
+  const handleImportAudioFiles = async (files: FileList | File[], targetTrack: AudioTrackId) => {
     const fileList = Array.from(files);
     if (fileList.length === 0) return;
 
@@ -1457,6 +1551,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
     const imported: AudioClip[] = [];
     let failedCount = 0;
+    const failedNames: string[] = [];
     let cursor = Number(currentTime.toFixed(2));
 
     for (let i = 0; i < fileList.length; i++) {
@@ -1487,6 +1582,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         cursor = Number((cursor + duration).toFixed(2));
       } catch {
         failedCount++;
+        failedNames.push(file.name);
       }
     }
 
@@ -1503,11 +1599,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         hasLargeAudio
           ? `Added audio (${imported[0].mediaFileName ?? 'file'} >120 MB: session-only)`
           : failedCount > 0
-            ? `Added ${imported.length} audio file(s); ${failedCount} failed`
+            ? `Added ${imported.length} audio file(s). ${describeSkippedImports(failedNames, 'audio')}`
             : `Added ${imported.length} audio ${imported.length === 1 ? 'file' : 'files'} to ${targetTrack}`
       );
     } else {
-      showToast('Failed to import selected audio file(s)');
+      showToast(
+        failedNames.length > 0
+          ? describeSkippedImports(failedNames, 'audio')
+          : 'Failed to import selected audio file(s)'
+      );
     }
   };
 
@@ -1680,13 +1780,23 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     if (rippleEnabled) showToast('Ripple deleted audio clip');
   };
 
-  const handleImportClipsToTimeline = async (files: FileList) => {
+  const handleImportClipsToTimeline = async (files: FileList | File[]) => {
+    // Copy the selection synchronously: a FileList is live and empties when the picker input is reset.
+    const fileList = Array.from(files);
     try {
-      showToast(`Loading ${files.length} ${files.length === 1 ? 'file' : 'files'}...`);
+      showToast(`Loading ${fileList.length} ${fileList.length === 1 ? 'file' : 'files'}...`);
       const newClips: VideoClip[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const clip = await extractMediaClipFromFile(files[i]);
-        newClips.push(clip);
+      const skippedNames: string[] = [];
+      for (let i = 0; i < fileList.length; i++) {
+        try {
+          newClips.push(await extractMediaClipFromFile(fileList[i]));
+        } catch (err) {
+          if (!isUnsupportedMediaError(err)) throw err;
+          skippedNames.push(fileList[i].name);
+        }
+      }
+      if (newClips.length === 0 && skippedNames.length > 0) {
+        showToast(describeSkippedImports(skippedNames));
       }
       if (newClips.length > 0) {
         commitChange((prev) => ({
@@ -1701,7 +1811,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         }
         const hasSessionOnlyLargeClip = newClips.some((c) => !c.mediaId);
         showToast(
-          hasSessionOnlyLargeClip
+          skippedNames.length > 0
+            ? `Added ${newClips.length} ${newClips.length === 1 ? 'item' : 'items'}. ${describeSkippedImports(skippedNames)}`
+            : hasSessionOnlyLargeClip
             ? `Imported ${newClips.length} clip(s) (large file mode)`
             : `Added ${newClips.length} ${newClips.length === 1 ? 'item' : 'items'} to timeline`
         );
@@ -1839,7 +1951,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       mode === 'playhead' ? playheadLocal : Math.max(0, Math.min(clipDur, rawTrack.anchorTime));
 
     const preparedTrack = truncateTrackPointsAfter(rawTrack, startFromTime);
-    setUndoStack((stack) => [...stack.slice(-20), latest]);
+    setUndoStack((stack) => pushUndoSnapshot(stack, latest, UNDO_HISTORY_LIMIT));
     setRedoStack([]);
     handleUpdateMotionTrack(
       trackId,
@@ -2059,7 +2171,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         className="sr-only"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            handleImportClipsToTimeline(e.target.files);
+            handleImportClipsToTimeline(Array.from(e.target.files));
             e.target.value = '';
           }
         }}
@@ -2152,7 +2264,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="truncate">
+            {/* Import/storage notices can name skipped files, so let them wrap instead of truncating */}
+            <span className={storageNotice ? 'line-clamp-3 break-words' : 'truncate'}>
               {storageNotice
                 ? storageNotice
                 : mediaIssues.missingVideoClips.length + mediaIssues.missingAudioClips.length > 0
@@ -2214,15 +2327,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-xl bg-[#19122e]/95 border border-violet-500/50 text-xs font-semibold text-white shadow-[0_0_24px_rgba(139,92,246,0.4)] whitespace-nowrap"
+          className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-40 w-max max-w-[calc(100vw-24px)] sm:max-w-xl px-3.5 py-1.5 rounded-xl bg-[#19122e]/95 border border-violet-500/50 text-xs font-semibold text-center text-white shadow-[0_0_24px_rgba(139,92,246,0.4)]"
         >
           {toastMsg}
         </div>
       )}
 
       {/* Main Responsive Workspace */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-7 xl:col-span-8 flex flex-col min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12">
+        <div className="shrink-0 lg:shrink lg:col-span-7 xl:col-span-8 flex flex-col lg:min-h-0 lg:overflow-hidden">
           <VideoPreview
             aspectRatio={project.aspectRatio}
             clips={resolvedTimeline.videoClips}

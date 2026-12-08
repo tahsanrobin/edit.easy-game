@@ -11,7 +11,7 @@ import {
   DEFAULT_COLOR_GRADE,
   TEMPLATE_PRESETS,
 } from '../data/presets';
-import { loadMediaBlob, saveMediaBlob } from './mediaDb';
+import { deleteMediaBlob, loadMediaBlob, saveMediaBlob } from './mediaDb';
 import { decodeAudioPeaksFromFile } from './audioWaveform';
 
 const STORAGE_KEY = 'edit_easygame_projects_v1';
@@ -456,17 +456,95 @@ export function createProjectFromAnimePreset(
   };
 }
 
-function createImageThumbnailDataUrl(objectUrl: string): Promise<string> {
+/**
+ * Thrown when a picked file cannot be decoded by this browser (unsupported codec/format or a
+ * damaged file). Importers catch it, skip the file and tell the user instead of adding a
+ * placeholder clip that would render black or silent.
+ */
+export class UnsupportedMediaError extends Error {
+  readonly fileName: string;
+  constructor(fileName: string) {
+    super(`This device's browser cannot play "${fileName}"`);
+    this.name = 'UnsupportedMediaError';
+    this.fileName = fileName;
+  }
+}
+
+export function isUnsupportedMediaError(err: unknown): err is UnsupportedMediaError {
+  return err instanceof UnsupportedMediaError;
+}
+
+/** User-facing summary for files skipped during import. */
+export function describeSkippedImports(fileNames: string[], kind: 'media' | 'audio' = 'media'): string {
+  if (fileNames.length === 0) return '';
+  const shown = fileNames.slice(0, 3).join(', ');
+  const more = fileNames.length > 3 ? ` and ${fileNames.length - 3} more` : '';
+  const advice =
+    kind === 'audio'
+      ? 'Try MP3, M4A (AAC) or WAV.'
+      : 'Try MP4 (H.264) or WebM video, or JPG/PNG/WebP photos.';
+  return `Skipped ${fileNames.length === 1 ? 'a file' : `${fileNames.length} files`} this browser can't play: ${shown}${more}. ${advice}`;
+}
+
+function discardUnplayableUpload(mediaId: string | undefined, objectUrl: string) {
+  URL.revokeObjectURL(objectUrl);
+  if (mediaId) void deleteMediaBlob(mediaId);
+}
+
+const THUMB_WIDTH = 320;
+const THUMB_HEIGHT = 180;
+
+/**
+ * Draw media into a 16:9 thumbnail without stretching it. Media close to 16:9 fills the frame;
+ * other shapes (portrait phone video, square photos) are shown whole over a dimmed, blurred
+ * fill of the same frame.
+ */
+function drawThumbnailFrame(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number
+) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (!sourceWidth || !sourceHeight) {
+    ctx.drawImage(source, 0, 0, W, H);
+    return;
+  }
+  const srcAspect = sourceWidth / sourceHeight;
+  const dstAspect = W / H;
+  const cover = Math.max(W / sourceWidth, H / sourceHeight);
+  const drawCover = () => {
+    const w = sourceWidth * cover;
+    const h = sourceHeight * cover;
+    ctx.drawImage(source, (W - w) / 2, (H - h) / 2, w, h);
+  };
+  if (Math.abs(srcAspect - dstAspect) / dstAspect < 0.12) {
+    drawCover();
+    return;
+  }
+  ctx.save();
+  ctx.filter = 'blur(10px) brightness(0.45)';
+  drawCover();
+  ctx.restore();
+  const contain = Math.min(W / sourceWidth, H / sourceHeight);
+  const w = sourceWidth * contain;
+  const h = sourceHeight * contain;
+  ctx.drawImage(source, (W - w) / 2, (H - h) / 2, w, h);
+}
+
+/** Resolves a thumbnail data URL, or null when the image cannot be decoded at all. */
+function createImageThumbnailDataUrl(objectUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 320;
-        canvas.height = 180;
+        canvas.width = THUMB_WIDTH;
+        canvas.height = THUMB_HEIGHT;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          drawThumbnailFrame(ctx, img, img.naturalWidth, img.naturalHeight);
           resolve(canvas.toDataURL('image/jpeg', 0.72));
           return;
         }
@@ -475,10 +553,13 @@ function createImageThumbnailDataUrl(objectUrl: string): Promise<string> {
       }
       resolve(ASSET_IMAGES.cyberClutch);
     };
-    img.onerror = () => resolve(ASSET_IMAGES.cyberClutch);
+    img.onerror = () => resolve(null);
     img.src = objectUrl;
   });
 }
+
+/** Longest video accepted at full length on import (3 hours). */
+const MAX_IMPORT_VIDEO_SECONDS = 3 * 60 * 60;
 
 function isImageFile(file: File): boolean {
   if (file.type.startsWith('image/')) return true;
@@ -499,6 +580,10 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
 
   if (isImage) {
     const thumbDataUrl = await createImageThumbnailDataUrl(objectUrl);
+    if (thumbDataUrl === null) {
+      discardUnplayableUpload(mediaId, objectUrl);
+      throw new UnsupportedMediaError(file.name);
+    }
     return {
       id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: file.name.replace(/\.[^/.]+$/, '') || 'Photo Clip',
@@ -524,7 +609,7 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const video = document.createElement('video');
     video.preload = 'metadata';
     video.muted = true;
@@ -534,11 +619,18 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
 
     let resolved = false;
     let timeoutId = 0;
+    let hardTimeoutId = 0;
+    let metadataLoaded = false;
+    // WebM files from MediaRecorder/screen recorders often report duration = Infinity until the
+    // browser is asked to seek to the end; while true we are waiting for the real duration.
+    let resolvingDuration = false;
 
     const cleanupDecoder = () => {
       window.clearTimeout(timeoutId);
+      window.clearTimeout(hardTimeoutId);
       video.onloadedmetadata = null;
       video.onloadeddata = null;
+      video.ondurationchange = null;
       video.onseeked = null;
       video.onerror = null;
       video.removeAttribute('src');
@@ -549,7 +641,8 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       if (resolved) return;
       resolved = true;
       cleanupDecoder();
-      const safeDur = Number.isFinite(duration) && duration > 0.3 ? Math.min(duration, 1800) : 6;
+      const safeDur =
+        Number.isFinite(duration) && duration > 0.3 ? Math.min(duration, MAX_IMPORT_VIDEO_SECONDS) : 6;
       resolve({
         id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: file.name.replace(/\.[^/.]+$/, '') || 'Imported Clip',
@@ -562,7 +655,8 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
         thumbnailUrl: thumb,
         originalDuration: safeDur,
         trimStart: 0,
-        trimEnd: Math.min(safeDur, 30),
+        // Use the whole video; users trim it on the timeline.
+        trimEnd: safeDur,
         speed: 1,
         filter: 'none',
         filterIntensity: 100,
@@ -573,7 +667,46 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       });
     };
 
+    // The browser cannot decode this file: drop the stored copy and report it.
+    const fail = () => {
+      if (resolved) return;
+      resolved = true;
+      cleanupDecoder();
+      discardUnplayableUpload(mediaId, objectUrl);
+      reject(new UnsupportedMediaError(file.name));
+    };
+
+    video.onloadedmetadata = () => {
+      metadataLoaded = true;
+      // Metadata without a picture track means the video codec is not supported here
+      // (e.g. HEVC on browsers without HEVC decoding) or the file is audio-only.
+      if (!video.videoWidth || !video.videoHeight) {
+        fail();
+        return;
+      }
+      if (!Number.isFinite(video.duration)) {
+        resolvingDuration = true;
+        try {
+          video.currentTime = 1e101;
+        } catch {
+          resolvingDuration = false;
+        }
+      }
+    };
+
+    video.ondurationchange = () => {
+      if (!resolvingDuration || !Number.isFinite(video.duration) || video.duration <= 0) return;
+      resolvingDuration = false;
+      try {
+        // Real duration known: seek back near the start for the thumbnail (handled in onseeked).
+        video.currentTime = Math.min(0.4, video.duration * 0.15);
+      } catch {
+        finish(video.duration, ASSET_IMAGES.cyberClutch);
+      }
+    };
+
     video.onloadeddata = () => {
+      if (resolvingDuration) return;
       try {
         video.currentTime = Math.min(0.4, (video.duration || 1) * 0.15);
       } catch {
@@ -582,13 +715,14 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
 
     video.onseeked = () => {
+      if (resolvingDuration) return;
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 320;
-        canvas.height = 180;
+        canvas.width = THUMB_WIDTH;
+        canvas.height = THUMB_HEIGHT;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          drawThumbnailFrame(ctx, video, video.videoWidth, video.videoHeight);
           finish(video.duration, canvas.toDataURL('image/jpeg', 0.72));
           return;
         }
@@ -599,12 +733,19 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
 
     video.onerror = () => {
-      finish(6, ASSET_IMAGES.cyberClutch);
+      fail();
     };
 
+    // Thumbnail grab is best-effort: once metadata is known, accept the clip with the
+    // stock thumbnail if the first frame is slow. Without any metadata after 15 s
+    // (slow storage or very large files get extra time), treat the file as unreadable.
     timeoutId = window.setTimeout(() => {
-      finish(video.duration || 6, ASSET_IMAGES.cyberClutch);
+      if (metadataLoaded) finish(video.duration, ASSET_IMAGES.cyberClutch);
     }, 4500);
+    hardTimeoutId = window.setTimeout(() => {
+      if (metadataLoaded) finish(video.duration, ASSET_IMAGES.cyberClutch);
+      else fail();
+    }, 15000);
   });
 }
 
@@ -655,6 +796,11 @@ export async function extractAudioFile(file: File): Promise<{
     decodeAudioPeaksFromFile(file, 72),
   ]);
 
+  if (metaDur === null && !(decoded.duration && decoded.duration > 0)) {
+    // Neither the media element nor the audio decoder could read this file.
+    discardUnplayableUpload(mediaId, srcUrl);
+    throw new UnsupportedMediaError(file.name);
+  }
   const resolvedDuration = metaDur ?? decoded.duration ?? 15;
   return {
     mediaId,
