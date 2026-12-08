@@ -1384,6 +1384,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleAddVfxLayer = (type: VfxEffectType) => {
+    // New layers go on FX1 (the default VFX track), so respect its lock like other add actions.
+    if (!guardTrackUnlocked('FX1')) return;
     const meta = VFX_CATALOG.find((v) => v.type === type);
     const layer: VfxLayer = {
       id: `vfx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1503,6 +1505,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleAddBuiltinAudio = (trackId: BuiltinTrackId, targetTrack: AudioTrackId) => {
+    if (!guardTrackUnlocked(targetTrack)) return;
     const meta = BUILTIN_AUDIO_TRACKS.find((t) => t.id === trackId);
     if (!meta) return;
     const baseDur =
