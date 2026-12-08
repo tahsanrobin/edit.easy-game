@@ -491,6 +491,48 @@ function discardUnplayableUpload(mediaId: string | undefined, objectUrl: string)
   if (mediaId) void deleteMediaBlob(mediaId);
 }
 
+const THUMB_WIDTH = 320;
+const THUMB_HEIGHT = 180;
+
+/**
+ * Draw media into a 16:9 thumbnail without stretching it. Media close to 16:9 fills the frame;
+ * other shapes (portrait phone video, square photos) are shown whole over a dimmed, blurred
+ * fill of the same frame.
+ */
+function drawThumbnailFrame(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number
+) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (!sourceWidth || !sourceHeight) {
+    ctx.drawImage(source, 0, 0, W, H);
+    return;
+  }
+  const srcAspect = sourceWidth / sourceHeight;
+  const dstAspect = W / H;
+  const cover = Math.max(W / sourceWidth, H / sourceHeight);
+  const drawCover = () => {
+    const w = sourceWidth * cover;
+    const h = sourceHeight * cover;
+    ctx.drawImage(source, (W - w) / 2, (H - h) / 2, w, h);
+  };
+  if (Math.abs(srcAspect - dstAspect) / dstAspect < 0.12) {
+    drawCover();
+    return;
+  }
+  ctx.save();
+  ctx.filter = 'blur(10px) brightness(0.45)';
+  drawCover();
+  ctx.restore();
+  const contain = Math.min(W / sourceWidth, H / sourceHeight);
+  const w = sourceWidth * contain;
+  const h = sourceHeight * contain;
+  ctx.drawImage(source, (W - w) / 2, (H - h) / 2, w, h);
+}
+
 /** Resolves a thumbnail data URL, or null when the image cannot be decoded at all. */
 function createImageThumbnailDataUrl(objectUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -498,11 +540,11 @@ function createImageThumbnailDataUrl(objectUrl: string): Promise<string | null> 
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 320;
-        canvas.height = 180;
+        canvas.width = THUMB_WIDTH;
+        canvas.height = THUMB_HEIGHT;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          drawThumbnailFrame(ctx, img, img.naturalWidth, img.naturalHeight);
           resolve(canvas.toDataURL('image/jpeg', 0.72));
           return;
         }
@@ -676,11 +718,11 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       if (resolvingDuration) return;
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 320;
-        canvas.height = 180;
+        canvas.width = THUMB_WIDTH;
+        canvas.height = THUMB_HEIGHT;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          drawThumbnailFrame(ctx, video, video.videoWidth, video.videoHeight);
           finish(video.duration, canvas.toDataURL('image/jpeg', 0.72));
           return;
         }
