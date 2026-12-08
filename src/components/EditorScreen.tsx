@@ -39,6 +39,7 @@ import {
   getTotalTimelineDuration,
   MediaCache,
   renderClipAnalysisFrame,
+  splitClipKeyframes,
 } from '../services/videoCompositor';
 import { audioEngine } from '../services/audioEngine';
 import {
@@ -1174,7 +1175,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     commitChange((prev) => {
       const idx = prev.videoClips.findIndex((c) => c.id === activeSpan.clip.id);
       if (idx === -1) return prev;
-      const sourceKeyframes = activeSpan.clip.keyframes ?? [];
+      // Insert a keyframe at the cut on both halves so animation doesn't jump at the split.
+      const splitKeyframes = splitClipKeyframes(activeSpan.clip, splitOffsetTimeline, (half, i) =>
+        half === 'first' ? `kf_${splitTs}_a_${i}` : `kf_${splitTs}_split_${i}`
+      );
+      const hasKeyframes = (activeSpan.clip.keyframes ?? []).length > 0;
       const firstHalf: VideoClip = {
         ...activeSpan.clip,
         chromaKey: cloneChromaKey(activeSpan.clip.chromaKey),
@@ -1185,7 +1190,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         animeFx: { ...activeSpan.clip.animeFx },
         motionTrackAttachment: cloneMotionTrackAttachment(activeSpan.clip.motionTrackAttachment),
         trimEnd: splitMediaTime,
-        keyframes: sourceKeyframes.filter((kf) => kf.time <= splitOffsetTimeline),
+        keyframes: hasKeyframes ? splitKeyframes.first : activeSpan.clip.keyframes,
       };
       const secondHalf: VideoClip = {
         ...activeSpan.clip,
@@ -1206,13 +1211,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             : Number(currentTime.toFixed(1)),
         transitionIn: 'none',
         transitionIntensity: 75,
-        keyframes: sourceKeyframes
-          .filter((kf) => kf.time > splitOffsetTimeline)
-          .map((kf, kfIdx) => ({
-            ...kf,
-            id: `kf_${splitTs}_split_${kfIdx}`,
-            time: Number((kf.time - splitOffsetTimeline).toFixed(2)),
-          })),
+        keyframes: hasKeyframes ? splitKeyframes.second : activeSpan.clip.keyframes,
       };
       const nextClips = [...prev.videoClips];
       nextClips.splice(idx, 1, firstHalf, secondHalf);

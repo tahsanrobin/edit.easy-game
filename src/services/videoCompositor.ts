@@ -251,6 +251,57 @@ export function evaluateClipKeyframes(
   };
 }
 
+/**
+ * Split a clip's keyframes at `splitTime` (seconds from the clip start) so the animation does not
+ * jump at the cut. Each half receives a keyframe at the cut holding the animated state at that
+ * moment; the second half's keyframe times are shifted to start at 0. Keyframes exactly at the
+ * cut are not duplicated. Clips without keyframes return empty lists.
+ */
+export function splitClipKeyframes(
+  clip: VideoClip,
+  splitTime: number,
+  makeId: (half: 'first' | 'second', index: number) => string
+): { first: ClipKeyframe[]; second: ClipKeyframe[] } {
+  const list = [...(clip.keyframes ?? [])].sort((a, b) => a.time - b.time);
+  if (list.length === 0) return { first: [], second: [] };
+
+  const EPS = 0.005;
+  const round = (n: number) => Number(n.toFixed(3));
+  const state = evaluateClipKeyframes(clip, splitTime);
+  const before = [...list].reverse().find((k) => k.time <= splitTime + EPS);
+  const after = list.find((k) => k.time >= splitTime - EPS);
+  const boundary: Omit<ClipKeyframe, 'id' | 'time'> = {
+    positionX: round(state.positionX),
+    positionY: round(state.positionY),
+    scale: round(state.scale),
+    rotation: round(state.rotation),
+    opacity: round(state.opacity),
+    // The cut point keeps the easing of the segment it was taken from.
+    easing: after?.easing ?? before?.easing,
+    maskCenterX: state.maskCenterX,
+    maskCenterY: state.maskCenterY,
+    maskWidth: state.maskWidth,
+    maskHeight: state.maskHeight,
+    maskRotation: state.maskRotation,
+    maskFeather: state.maskFeather,
+    maskOpacity: state.maskOpacity,
+  };
+
+  const first = list.filter((k) => k.time < splitTime - EPS);
+  first.push({ ...boundary, id: makeId('first', first.length), time: round(splitTime) });
+
+  const secondSource = list.filter((k) => k.time > splitTime + EPS);
+  const second: ClipKeyframe[] = [
+    { ...boundary, id: makeId('second', 0), time: 0 },
+    ...secondSource.map((k, i) => ({
+      ...k,
+      id: makeId('second', i + 1),
+      time: round(k.time - splitTime),
+    })),
+  ];
+  return { first, second };
+}
+
 export function evaluateClipMask(
   clip: VideoClip,
   clipLocalTime: number
