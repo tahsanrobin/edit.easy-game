@@ -122,6 +122,21 @@ interface EditorScreenProps {
   onOpenDeviceTest: () => void;
 }
 
+/** How many edits Undo can step back through. */
+const UNDO_HISTORY_LIMIT = 50;
+/** Rapid changes from the same text field/slider (typing, arrow keys) within this window form one undo step. */
+const UNDO_COALESCE_MS = 1000;
+const COALESCING_INPUT_TYPES = new Set(['range', 'text', 'number', 'color', 'search', 'url', 'email']);
+
+function isCoalescingControl(target: EventTarget | null): boolean {
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  return (
+    typeof HTMLInputElement !== 'undefined' &&
+    target instanceof HTMLInputElement &&
+    COALESCING_INPUT_TYPES.has(target.type)
+  );
+}
+
 export const EditorScreen: React.FC<EditorScreenProps> = ({
   project,
   userPresets,
@@ -184,6 +199,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const audioClipsRef = useRef(resolvedTimeline.audioClips);
   const projectRef = useRef(project);
   const gestureUndoSnapshotRef = useRef<Project | null>(null);
+  // Slider drag in progress: the project as it was when the finger/mouse went down.
+  const controlGestureSnapshotRef = useRef<Project | null>(null);
+  // Most recent native input event (captured before React handles it) and last undo source.
+  const lastInputEventRef = useRef<{ target: EventTarget | null; at: number }>({ target: null, at: 0 });
+  const lastUndoSourceRef = useRef<{ target: EventTarget | null; at: number }>({ target: null, at: 0 });
   const decodingWaveformIdsRef = useRef(new Set<string>());
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastScopeSampleRef = useRef(0);
@@ -399,9 +419,20 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
   const commitChange = (updater: (prev: Project) => Project, recordUndo = true) => {
     const current = projectRef.current;
-    if (recordUndo) {
-      setUndoStack((stack) => pushUndoSnapshot(stack, current));
-      setRedoStack([]);
+    if (recordUndo && !controlGestureSnapshotRef.current) {
+      // While a slider is being dragged, the undo step is recorded once on release instead.
+      // Otherwise merge rapid changes from the same text field/slider into one undo step.
+      const now = performance.now();
+      const lastInput = lastInputEventRef.current;
+      const source =
+        isCoalescingControl(lastInput.target) && now - lastInput.at < 100 ? lastInput.target : null;
+      const lastUndo = lastUndoSourceRef.current;
+      const coalesce = source !== null && lastUndo.target === source && now - lastUndo.at < UNDO_COALESCE_MS;
+      if (!coalesce) {
+        setUndoStack((stack) => pushUndoSnapshot(stack, current, UNDO_HISTORY_LIMIT));
+        setRedoStack([]);
+      }
+      lastUndoSourceRef.current = { target: source, at: now };
     }
     const next = {
       ...updater(current),
@@ -410,6 +441,39 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     projectRef.current = next;
     onUpdateProject(next);
   };
+
+  // One undo step per slider drag: snapshot on pointer down, record it on release if anything changed.
+  useEffect(() => {
+    const onInput = (e: Event) => {
+      lastInputEventRef.current = { target: e.target, at: performance.now() };
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement && t.type === 'range' && !controlGestureSnapshotRef.current) {
+        controlGestureSnapshotRef.current = projectRef.current;
+      }
+    };
+    const onPointerEnd = () => {
+      const before = controlGestureSnapshotRef.current;
+      if (!before) return;
+      controlGestureSnapshotRef.current = null;
+      lastUndoSourceRef.current = { target: null, at: 0 };
+      if (before !== projectRef.current) {
+        setUndoStack((stack) => pushUndoSnapshot(stack, before, UNDO_HISTORY_LIMIT));
+        setRedoStack([]);
+      }
+    };
+    window.addEventListener('input', onInput, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    return () => {
+      window.removeEventListener('input', onInput, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerEnd, true);
+      window.removeEventListener('pointercancel', onPointerEnd, true);
+    };
+  }, []);
 
   const handleTimelineGestureStart = () => {
     if (!gestureUndoSnapshotRef.current) {
@@ -421,7 +485,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     const before = gestureUndoSnapshotRef.current;
     gestureUndoSnapshotRef.current = null;
     if (!before || before === projectRef.current) return;
-    setUndoStack((stack) => finishGestureUndoSnapshot(before, projectRef.current, stack, redoStack).undoStack);
+    setUndoStack(
+      (stack) =>
+        finishGestureUndoSnapshot(before, projectRef.current, stack, redoStack, UNDO_HISTORY_LIMIT).undoStack
+    );
     setRedoStack([]);
   };
 
@@ -434,8 +501,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleUndo = () => {
-    const res = stepUndoHistory(projectRef.current, undoStack, redoStack);
+    const res = stepUndoHistory(projectRef.current, undoStack, redoStack, UNDO_HISTORY_LIMIT);
     if (!res.nextProject) return;
+    lastUndoSourceRef.current = { target: null, at: 0 };
     setUndoStack(res.undoStack);
     setRedoStack(res.redoStack);
     projectRef.current = res.nextProject;
@@ -443,8 +511,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleRedo = () => {
-    const res = stepRedoHistory(projectRef.current, undoStack, redoStack);
+    const res = stepRedoHistory(projectRef.current, undoStack, redoStack, UNDO_HISTORY_LIMIT);
     if (!res.nextProject) return;
+    lastUndoSourceRef.current = { target: null, at: 0 };
     setUndoStack(res.undoStack);
     setRedoStack(res.redoStack);
     projectRef.current = res.nextProject;
@@ -1865,7 +1934,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       mode === 'playhead' ? playheadLocal : Math.max(0, Math.min(clipDur, rawTrack.anchorTime));
 
     const preparedTrack = truncateTrackPointsAfter(rawTrack, startFromTime);
-    setUndoStack((stack) => [...stack.slice(-20), latest]);
+    setUndoStack((stack) => pushUndoSnapshot(stack, latest, UNDO_HISTORY_LIMIT));
     setRedoStack([]);
     handleUpdateMotionTrack(
       trackId,

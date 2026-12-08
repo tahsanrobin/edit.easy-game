@@ -318,21 +318,39 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Autosave waits for a short pause in editing instead of rewriting every project on each
+  // slider tick. Pending edits are flushed immediately when the app is hidden or closed.
+  const AUTOSAVE_DELAY_MS = 700;
+  const autosaveTimerRef = useRef<number | null>(null);
+
+  const cancelPendingAutosave = () => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     if (isTrackingActiveRef.current) return;
-    applySaveResult(saveProjects(projects));
+    cancelPendingAutosave();
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      applySaveResult(saveProjects(projectsRef.current));
+    }, AUTOSAVE_DELAY_MS);
   }, [projects]);
 
   const handleTrackingActiveChange = (active: boolean) => {
     const wasActive = isTrackingActiveRef.current;
     isTrackingActiveRef.current = active;
     if (wasActive && !active) {
+      cancelPendingAutosave();
       applySaveResult(saveProjects(projectsRef.current));
     }
   };
 
   useEffect(() => {
     const flushSave = () => {
+      cancelPendingAutosave();
       applySaveResult(saveProjects(projectsRef.current));
     };
     const handleVisibility = () => {
@@ -345,6 +363,7 @@ export default function App() {
       window.removeEventListener('pagehide', flushSave);
       window.removeEventListener('beforeunload', flushSave);
       document.removeEventListener('visibilitychange', handleVisibility);
+      flushSave();
     };
   }, []);
 
