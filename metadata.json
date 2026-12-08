@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Edit EasyGame",
+  "description": "Mobile-first gaming and anime video editing studio with multi-track timeline, real-time VFX, and instant export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
