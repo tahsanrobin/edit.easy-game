@@ -11,7 +11,7 @@ import {
   DEFAULT_COLOR_GRADE,
   TEMPLATE_PRESETS,
 } from '../data/presets';
-import { loadMediaBlob, saveMediaBlob } from './mediaDb';
+import { deleteMediaBlob, loadMediaBlob, saveMediaBlob } from './mediaDb';
 import { decodeAudioPeaksFromFile } from './audioWaveform';
 
 const STORAGE_KEY = 'edit_easygame_projects_v1';
@@ -456,7 +456,43 @@ export function createProjectFromAnimePreset(
   };
 }
 
-function createImageThumbnailDataUrl(objectUrl: string): Promise<string> {
+/**
+ * Thrown when a picked file cannot be decoded by this browser (unsupported codec/format or a
+ * damaged file). Importers catch it, skip the file and tell the user instead of adding a
+ * placeholder clip that would render black or silent.
+ */
+export class UnsupportedMediaError extends Error {
+  readonly fileName: string;
+  constructor(fileName: string) {
+    super(`This device's browser cannot play "${fileName}"`);
+    this.name = 'UnsupportedMediaError';
+    this.fileName = fileName;
+  }
+}
+
+export function isUnsupportedMediaError(err: unknown): err is UnsupportedMediaError {
+  return err instanceof UnsupportedMediaError;
+}
+
+/** User-facing summary for files skipped during import. */
+export function describeSkippedImports(fileNames: string[], kind: 'media' | 'audio' = 'media'): string {
+  if (fileNames.length === 0) return '';
+  const shown = fileNames.slice(0, 3).join(', ');
+  const more = fileNames.length > 3 ? ` and ${fileNames.length - 3} more` : '';
+  const advice =
+    kind === 'audio'
+      ? 'Try MP3, M4A (AAC) or WAV.'
+      : 'Try MP4 (H.264) or WebM video, or JPG/PNG/WebP photos.';
+  return `Skipped ${fileNames.length === 1 ? 'a file' : `${fileNames.length} files`} this browser can't play: ${shown}${more}. ${advice}`;
+}
+
+function discardUnplayableUpload(mediaId: string | undefined, objectUrl: string) {
+  URL.revokeObjectURL(objectUrl);
+  if (mediaId) void deleteMediaBlob(mediaId);
+}
+
+/** Resolves a thumbnail data URL, or null when the image cannot be decoded at all. */
+function createImageThumbnailDataUrl(objectUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -475,7 +511,7 @@ function createImageThumbnailDataUrl(objectUrl: string): Promise<string> {
       }
       resolve(ASSET_IMAGES.cyberClutch);
     };
-    img.onerror = () => resolve(ASSET_IMAGES.cyberClutch);
+    img.onerror = () => resolve(null);
     img.src = objectUrl;
   });
 }
@@ -499,6 +535,10 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
 
   if (isImage) {
     const thumbDataUrl = await createImageThumbnailDataUrl(objectUrl);
+    if (thumbDataUrl === null) {
+      discardUnplayableUpload(mediaId, objectUrl);
+      throw new UnsupportedMediaError(file.name);
+    }
     return {
       id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: file.name.replace(/\.[^/.]+$/, '') || 'Photo Clip',
@@ -524,7 +564,7 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const video = document.createElement('video');
     video.preload = 'metadata';
     video.muted = true;
@@ -534,9 +574,12 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
 
     let resolved = false;
     let timeoutId = 0;
+    let hardTimeoutId = 0;
+    let metadataLoaded = false;
 
     const cleanupDecoder = () => {
       window.clearTimeout(timeoutId);
+      window.clearTimeout(hardTimeoutId);
       video.onloadedmetadata = null;
       video.onloadeddata = null;
       video.onseeked = null;
@@ -573,6 +616,22 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       });
     };
 
+    // The browser cannot decode this file: drop the stored copy and report it.
+    const fail = () => {
+      if (resolved) return;
+      resolved = true;
+      cleanupDecoder();
+      discardUnplayableUpload(mediaId, objectUrl);
+      reject(new UnsupportedMediaError(file.name));
+    };
+
+    video.onloadedmetadata = () => {
+      metadataLoaded = true;
+      // Metadata without a picture track means the video codec is not supported here
+      // (e.g. HEVC on browsers without HEVC decoding) or the file is audio-only.
+      if (!video.videoWidth || !video.videoHeight) fail();
+    };
+
     video.onloadeddata = () => {
       try {
         video.currentTime = Math.min(0.4, (video.duration || 1) * 0.15);
@@ -599,12 +658,19 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
 
     video.onerror = () => {
-      finish(6, ASSET_IMAGES.cyberClutch);
+      fail();
     };
 
+    // Thumbnail grab is best-effort: once metadata is known, accept the clip with the
+    // stock thumbnail if the first frame is slow. Without any metadata after 15 s
+    // (slow storage or very large files get extra time), treat the file as unreadable.
     timeoutId = window.setTimeout(() => {
-      finish(video.duration || 6, ASSET_IMAGES.cyberClutch);
+      if (metadataLoaded) finish(video.duration, ASSET_IMAGES.cyberClutch);
     }, 4500);
+    hardTimeoutId = window.setTimeout(() => {
+      if (metadataLoaded) finish(video.duration, ASSET_IMAGES.cyberClutch);
+      else fail();
+    }, 15000);
   });
 }
 
@@ -655,6 +721,11 @@ export async function extractAudioFile(file: File): Promise<{
     decodeAudioPeaksFromFile(file, 72),
   ]);
 
+  if (metaDur === null && !(decoded.duration && decoded.duration > 0)) {
+    // Neither the media element nor the audio decoder could read this file.
+    discardUnplayableUpload(mediaId, srcUrl);
+    throw new UnsupportedMediaError(file.name);
+  }
   const resolvedDuration = metaDur ?? decoded.duration ?? 15;
   return {
     mediaId,

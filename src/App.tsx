@@ -13,6 +13,8 @@ import {
   createBlankProject,
   createProjectFromAnimePreset,
   extractMediaClipFromFile,
+  describeSkippedImports,
+  isUnsupportedMediaError,
   loadProjectsWithStatus,
   rehydrateProjectsMedia,
   saveProjects,
@@ -371,9 +373,17 @@ export default function App() {
     setIsImporting(true);
     try {
       const importedClips: VideoClip[] = [];
+      const skippedNames: string[] = [];
       for (let i = 0; i < fileList.length; i++) {
-        const clip = await extractMediaClipFromFile(fileList[i]);
-        importedClips.push(clip);
+        try {
+          importedClips.push(await extractMediaClipFromFile(fileList[i]));
+        } catch (err) {
+          if (!isUnsupportedMediaError(err)) throw err;
+          skippedNames.push(fileList[i].name);
+        }
+      }
+      if (skippedNames.length > 0) {
+        setStorageNotice(describeSkippedImports(skippedNames));
       }
       if (importedClips.length > 0) {
         const hasLargeFile = importedClips.some(
@@ -382,7 +392,9 @@ export default function App() {
         const hasIdbErr = importedClips.some(
           (c) => c.mediaStorageStatus === 'session_only_error'
         );
-        if (hasLargeFile) {
+        if (skippedNames.length > 0) {
+          // Keep the skipped-files notice visible; it matters more than storage mode.
+        } else if (hasLargeFile) {
           setStorageNotice(
             'Media over 120 MB stays active in this session only. Your timeline edits save automatically, and you can relink the file after reload.'
           );

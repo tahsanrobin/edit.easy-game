@@ -80,6 +80,8 @@ import {
 import {
   extractAudioFile,
   extractMediaClipFromFile,
+  describeSkippedImports,
+  isUnsupportedMediaError,
   getProjectMediaIssues,
 } from '../services/projectStorage';
 import { cloneColorGrade } from '../services/presetStorage';
@@ -199,11 +201,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const stickerOverlays = useMemo(() => project.stickerOverlays ?? [], [project.stickerOverlays]);
   const lockedTracks = useMemo(() => project.lockedTracks ?? [], [project.lockedTracks]);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, durationMs?: number) => {
     setToastMsg(msg);
+    // Longer messages (e.g. skipped-file warnings) stay up long enough to read.
+    const ms = durationMs ?? (msg.length > 60 ? 6500 : 2400);
     window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2400);
+    }, ms);
   };
 
   const guardTrackUnlocked = (track: TimelineTrackId): boolean => {
@@ -795,8 +799,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         ),
       }));
       showToast(`Replaced clip with ${replacement.name}`);
-    } catch {
-      showToast('Could not replace selected clip');
+    } catch (err) {
+      showToast(
+        isUnsupportedMediaError(err)
+          ? describeSkippedImports([file.name])
+          : 'Could not replace selected clip'
+      );
     }
   };
 
@@ -1457,6 +1465,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
     const imported: AudioClip[] = [];
     let failedCount = 0;
+    const failedNames: string[] = [];
     let cursor = Number(currentTime.toFixed(2));
 
     for (let i = 0; i < fileList.length; i++) {
@@ -1487,6 +1496,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         cursor = Number((cursor + duration).toFixed(2));
       } catch {
         failedCount++;
+        failedNames.push(file.name);
       }
     }
 
@@ -1503,11 +1513,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         hasLargeAudio
           ? `Added audio (${imported[0].mediaFileName ?? 'file'} >120 MB: session-only)`
           : failedCount > 0
-            ? `Added ${imported.length} audio file(s); ${failedCount} failed`
+            ? `Added ${imported.length} audio file(s). ${describeSkippedImports(failedNames, 'audio')}`
             : `Added ${imported.length} audio ${imported.length === 1 ? 'file' : 'files'} to ${targetTrack}`
       );
     } else {
-      showToast('Failed to import selected audio file(s)');
+      showToast(
+        failedNames.length > 0
+          ? describeSkippedImports(failedNames, 'audio')
+          : 'Failed to import selected audio file(s)'
+      );
     }
   };
 
@@ -1686,9 +1700,17 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     try {
       showToast(`Loading ${fileList.length} ${fileList.length === 1 ? 'file' : 'files'}...`);
       const newClips: VideoClip[] = [];
+      const skippedNames: string[] = [];
       for (let i = 0; i < fileList.length; i++) {
-        const clip = await extractMediaClipFromFile(fileList[i]);
-        newClips.push(clip);
+        try {
+          newClips.push(await extractMediaClipFromFile(fileList[i]));
+        } catch (err) {
+          if (!isUnsupportedMediaError(err)) throw err;
+          skippedNames.push(fileList[i].name);
+        }
+      }
+      if (newClips.length === 0 && skippedNames.length > 0) {
+        showToast(describeSkippedImports(skippedNames));
       }
       if (newClips.length > 0) {
         commitChange((prev) => ({
@@ -1703,7 +1725,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         }
         const hasSessionOnlyLargeClip = newClips.some((c) => !c.mediaId);
         showToast(
-          hasSessionOnlyLargeClip
+          skippedNames.length > 0
+            ? `Added ${newClips.length} ${newClips.length === 1 ? 'item' : 'items'}. ${describeSkippedImports(skippedNames)}`
+            : hasSessionOnlyLargeClip
             ? `Imported ${newClips.length} clip(s) (large file mode)`
             : `Added ${newClips.length} ${newClips.length === 1 ? 'item' : 'items'} to timeline`
         );
@@ -2154,7 +2178,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="truncate">
+            {/* Import/storage notices can name skipped files, so let them wrap instead of truncating */}
+            <span className={storageNotice ? 'line-clamp-3 break-words' : 'truncate'}>
               {storageNotice
                 ? storageNotice
                 : mediaIssues.missingVideoClips.length + mediaIssues.missingAudioClips.length > 0
@@ -2216,7 +2241,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-xl bg-[#19122e]/95 border border-violet-500/50 text-xs font-semibold text-white shadow-[0_0_24px_rgba(139,92,246,0.4)] whitespace-nowrap"
+          className="pointer-events-none absolute top-15 left-1/2 -translate-x-1/2 z-40 w-max max-w-[calc(100vw-24px)] sm:max-w-xl px-3.5 py-1.5 rounded-xl bg-[#19122e]/95 border border-violet-500/50 text-xs font-semibold text-center text-white shadow-[0_0_24px_rgba(139,92,246,0.4)]"
         >
           {toastMsg}
         </div>
