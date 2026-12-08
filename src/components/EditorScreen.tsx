@@ -851,6 +851,21 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 id: c.id,
                 track: c.track,
                 startTime: c.startTime,
+                groupId: c.groupId,
+                // Keep the clip's length on the timeline (templates rely on it); shorter
+                // media is used in full.
+                trimStart: 0,
+                trimEnd: Number(
+                  Math.min(
+                    replacement.originalDuration,
+                    Math.max(0.1, c.trimEnd - c.trimStart)
+                  ).toFixed(3)
+                ),
+                speed: c.speed,
+                volume: c.volume,
+                opacity: c.opacity,
+                scale: c.scale,
+                motionTrackAttachment: cloneMotionTrackAttachment(c.motionTrackAttachment),
                 filter: c.filter,
                 filterIntensity: c.filterIntensity,
                 colorGrade: c.colorGrade,
