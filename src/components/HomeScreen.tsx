@@ -30,7 +30,7 @@ interface HomeScreenProps {
   defaultAspectRatio: AspectRatio;
   onChangeDefaultAspectRatio: (ratio: AspectRatio) => void;
   onCreateNewProject: (ratio: AspectRatio) => void;
-  onImportFiles: (files: FileList, ratio: AspectRatio) => void;
+  onImportFiles: (files: FileList | File[], ratio: AspectRatio) => void;
   onOpenProject: (project: Project) => void;
   onSelectAnimePreset: (preset: AnimePresetItem, ratio: AspectRatio) => void;
   onSelectTemplate: (template: TemplatePresetItem) => void;
@@ -80,7 +80,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      onImportFiles(e.target.files, defaultAspectRatio);
+      onImportFiles(Array.from(e.target.files), defaultAspectRatio);
       e.target.value = '';
     }
   };

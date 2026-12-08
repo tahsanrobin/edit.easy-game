@@ -365,12 +365,14 @@ export default function App() {
     upsertAndOpenProject(fresh);
   };
 
-  const handleImportFiles = async (files: FileList, ratio: AspectRatio) => {
+  const handleImportFiles = async (files: FileList | File[], ratio: AspectRatio) => {
+    // Copy the selection synchronously: a FileList is live and empties when the picker input is reset.
+    const fileList = Array.from(files);
     setIsImporting(true);
     try {
       const importedClips: VideoClip[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const clip = await extractMediaClipFromFile(files[i]);
+      for (let i = 0; i < fileList.length; i++) {
+        const clip = await extractMediaClipFromFile(fileList[i]);
         importedClips.push(clip);
       }
       if (importedClips.length > 0) {

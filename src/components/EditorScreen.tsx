@@ -1445,7 +1445,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     showToast(`Added ${meta.title} to ${targetTrack}`);
   };
 
-  const handleImportAudioFiles = async (files: FileList, targetTrack: AudioTrackId) => {
+  const handleImportAudioFiles = async (files: FileList | File[], targetTrack: AudioTrackId) => {
     const fileList = Array.from(files);
     if (fileList.length === 0) return;
 
@@ -1680,12 +1680,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     if (rippleEnabled) showToast('Ripple deleted audio clip');
   };
 
-  const handleImportClipsToTimeline = async (files: FileList) => {
+  const handleImportClipsToTimeline = async (files: FileList | File[]) => {
+    // Copy the selection synchronously: a FileList is live and empties when the picker input is reset.
+    const fileList = Array.from(files);
     try {
-      showToast(`Loading ${files.length} ${files.length === 1 ? 'file' : 'files'}...`);
+      showToast(`Loading ${fileList.length} ${fileList.length === 1 ? 'file' : 'files'}...`);
       const newClips: VideoClip[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const clip = await extractMediaClipFromFile(files[i]);
+      for (let i = 0; i < fileList.length; i++) {
+        const clip = await extractMediaClipFromFile(fileList[i]);
         newClips.push(clip);
       }
       if (newClips.length > 0) {
@@ -2059,7 +2061,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         className="sr-only"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            handleImportClipsToTimeline(e.target.files);
+            handleImportClipsToTimeline(Array.from(e.target.files));
             e.target.value = '';
           }
         }}
