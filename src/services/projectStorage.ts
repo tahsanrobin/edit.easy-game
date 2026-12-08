@@ -516,6 +516,9 @@ function createImageThumbnailDataUrl(objectUrl: string): Promise<string | null> 
   });
 }
 
+/** Longest video accepted at full length on import (3 hours). */
+const MAX_IMPORT_VIDEO_SECONDS = 3 * 60 * 60;
+
 function isImageFile(file: File): boolean {
   if (file.type.startsWith('image/')) return true;
   return /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
@@ -576,12 +579,16 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     let timeoutId = 0;
     let hardTimeoutId = 0;
     let metadataLoaded = false;
+    // WebM files from MediaRecorder/screen recorders often report duration = Infinity until the
+    // browser is asked to seek to the end; while true we are waiting for the real duration.
+    let resolvingDuration = false;
 
     const cleanupDecoder = () => {
       window.clearTimeout(timeoutId);
       window.clearTimeout(hardTimeoutId);
       video.onloadedmetadata = null;
       video.onloadeddata = null;
+      video.ondurationchange = null;
       video.onseeked = null;
       video.onerror = null;
       video.removeAttribute('src');
@@ -592,7 +599,8 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       if (resolved) return;
       resolved = true;
       cleanupDecoder();
-      const safeDur = Number.isFinite(duration) && duration > 0.3 ? Math.min(duration, 1800) : 6;
+      const safeDur =
+        Number.isFinite(duration) && duration > 0.3 ? Math.min(duration, MAX_IMPORT_VIDEO_SECONDS) : 6;
       resolve({
         id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: file.name.replace(/\.[^/.]+$/, '') || 'Imported Clip',
@@ -605,7 +613,8 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
         thumbnailUrl: thumb,
         originalDuration: safeDur,
         trimStart: 0,
-        trimEnd: Math.min(safeDur, 30),
+        // Use the whole video; users trim it on the timeline.
+        trimEnd: safeDur,
         speed: 1,
         filter: 'none',
         filterIntensity: 100,
@@ -629,10 +638,33 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
       metadataLoaded = true;
       // Metadata without a picture track means the video codec is not supported here
       // (e.g. HEVC on browsers without HEVC decoding) or the file is audio-only.
-      if (!video.videoWidth || !video.videoHeight) fail();
+      if (!video.videoWidth || !video.videoHeight) {
+        fail();
+        return;
+      }
+      if (!Number.isFinite(video.duration)) {
+        resolvingDuration = true;
+        try {
+          video.currentTime = 1e101;
+        } catch {
+          resolvingDuration = false;
+        }
+      }
+    };
+
+    video.ondurationchange = () => {
+      if (!resolvingDuration || !Number.isFinite(video.duration) || video.duration <= 0) return;
+      resolvingDuration = false;
+      try {
+        // Real duration known: seek back near the start for the thumbnail (handled in onseeked).
+        video.currentTime = Math.min(0.4, video.duration * 0.15);
+      } catch {
+        finish(video.duration, ASSET_IMAGES.cyberClutch);
+      }
     };
 
     video.onloadeddata = () => {
+      if (resolvingDuration) return;
       try {
         video.currentTime = Math.min(0.4, (video.duration || 1) * 0.15);
       } catch {
@@ -641,6 +673,7 @@ export async function extractMediaClipFromFile(file: File): Promise<VideoClip> {
     };
 
     video.onseeked = () => {
+      if (resolvingDuration) return;
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 320;
