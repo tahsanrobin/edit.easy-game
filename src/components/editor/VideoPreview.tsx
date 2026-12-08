@@ -219,10 +219,10 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
 
   const aspectContainerClass =
     aspectRatio === '9:16'
-      ? 'aspect-[9/16] max-h-[30vh] sm:max-h-[40vh] lg:max-h-[48vh]'
+      ? 'aspect-[9/16] h-[26dvh] sm:h-auto max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]'
       : aspectRatio === '1:1'
-        ? 'aspect-square max-h-[30vh] sm:max-h-[40vh] lg:max-h-[46vh]'
-        : 'aspect-video w-full max-w-2xl max-h-[30vh] sm:max-h-[40vh] lg:max-h-[46vh]';
+        ? 'aspect-square h-[26dvh] sm:h-auto max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]'
+        : 'aspect-video w-full max-w-2xl max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]';
 
   const hasActiveKeyframes = React.useMemo(() => {
     const allSpans = [
@@ -305,7 +305,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   const splitPct = Math.round(Math.min(0.92, Math.max(0.08, gradeCompareSplit)) * 100);
 
   return (
-    <div className="flex flex-col items-center justify-center bg-[#06050b] border-b border-white/10 px-3 pt-3 pb-2.5 select-none">
+    <div className="shrink-0 flex flex-col items-center justify-center bg-[#06050b] border-b border-white/10 px-3 pt-2 sm:pt-3 pb-2 sm:pb-2.5 select-none">
       {/* Canvas Stage */}
       <div
         ref={stageRef}
@@ -591,9 +591,9 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
       </div>
 
       {/* Transport & Timecode Bar */}
-      <div className="w-full max-w-3xl mt-2.5 flex items-center justify-between gap-2">
+      <div className="w-full max-w-3xl mt-2 sm:mt-2.5 flex items-center justify-between gap-1 sm:gap-2">
         {/* Left: Timecode */}
-        <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-[#c7bfe3] shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-mono-tabular text-[#c7bfe3] shrink-0">
           <span className="text-white font-semibold">{formatTimecode(currentTime)}</span>
           <span className="text-[#6f668c]">/</span>
           <span className="text-[#8f86ad]">{formatTimecode(totalDuration)}</span>
@@ -614,7 +614,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label="Restart from beginning"
             onClick={() => onSeek(0)}
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="hidden min-[400px]:flex min-h-[40px] min-w-[40px] rounded-xl items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -623,7 +623,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label="Step back 0.5 seconds"
             onClick={() => onSeek(Math.max(0, currentTime - 0.5))}
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="min-h-[40px] min-w-[36px] sm:min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
           >
             <SkipBack className="w-4 h-4" />
           </button>
@@ -641,14 +641,14 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label="Step forward 0.5 seconds"
             onClick={() => onSeek(Math.min(totalDuration, currentTime + 0.5))}
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="min-h-[40px] min-w-[36px] sm:min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
           >
             <SkipForward className="w-4 h-4" />
           </button>
         </div>
 
         {/* Right: Aspect Ratio & Mute */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {

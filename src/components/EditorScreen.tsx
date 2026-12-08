@@ -2221,8 +2221,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       )}
 
       {/* Main Responsive Workspace */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-7 xl:col-span-8 flex flex-col min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12">
+        <div className="shrink-0 lg:shrink lg:col-span-7 xl:col-span-8 flex flex-col lg:min-h-0 lg:overflow-hidden">
           <VideoPreview
             aspectRatio={project.aspectRatio}
             clips={resolvedTimeline.videoClips}
