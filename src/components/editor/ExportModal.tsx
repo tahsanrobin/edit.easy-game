@@ -28,6 +28,31 @@ import {
   selectRecorderFormatForProfile,
   type ExportBitrateQuality,
 } from '../../services/deviceCompatibility';
+import { chooseExportPlan, type ExportResolution } from '../../services/export/codecLadder';
+import {
+  runExportPipeline,
+  timelineHasAudio,
+  type ExportPipelineResult,
+} from '../../services/export/exportPipeline';
+import {
+  chooseExportEngine,
+  createFileReleaser,
+  joinNotes,
+  legacyFallbackNote,
+  planFormatLabel,
+  progressEtaSec,
+  progressPercent,
+  shouldFallBackToLegacy,
+  type FileReleaser,
+} from '../../services/export/preciseExportSession';
+import {
+  ARTIFACT_DOWNLOADS_UNAVAILABLE_MESSAGE,
+  detectDeliveryEnvironment,
+  getClaudeRuntime,
+  resolveArtifactDownloads,
+  saveWithArtifactDownloads,
+  type ArtifactDownloadsApi,
+} from '../../services/export/downloadDelivery';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -485,6 +510,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [verifiedMeta, setVerifiedMeta] = useState<string | null>(null);
   const [capabilityStatus, setCapabilityStatus] = useState<'supported' | 'unsupported' | 'unknown'>('unknown');
 
+  const [precisePreview, setPrecisePreview] = useState<{ label: string; bitrate: number; notes: string[] } | null>(null);
+  /** Finished frame-accurate export file, kept until its download link is no longer needed. */
+  const fileReleaserRef = useRef<FileReleaser | null>(null);
+  const fileReleaser = (fileReleaserRef.current ??= createFileReleaser());
+
+  // Download delivery: in the Claude artifact panel <a download> is blocked, so the finished
+  // file is saved through the panel's downloads capability instead (see downloadDelivery.ts).
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const downloadFileRef = useRef<Blob | null>(null);
+  const artifactDownloadsRef = useRef<ArtifactDownloadsApi | null>(null);
+  const deliveryEnv = useMemo(() => detectDeliveryEnvironment(typeof window === 'undefined' ? null : window), []);
+
   const cancelRef = useRef(false);
   const exportSessionIdRef = useRef(0);
   const activeCleanupRef = useRef<{ id: number; run: () => void } | null>(null);
@@ -536,11 +573,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (!detectedFormat.supported) {
       return detectedFormat.warning;
     }
+    // The frame-accurate engine has already checked this exact setting with the real encoders;
+    // the recorder warnings below are about the old engine, which will not be used.
+    if (precisePreview) {
+      return joinNotes(...precisePreview.notes);
+    }
     if (capabilityStatus === 'unsupported') {
       return `Browser MediaCapabilities indicates ${quality} @ ${fps} FPS (${detectedFormat.label}) may not be reliably encoded on this device. You can still try exporting, or switch to 720p @ 30 FPS / run Device Compatibility Check.`;
     }
     return detectedFormat.warning;
-  }, [detectedFormat, capabilityStatus, quality, fps]);
+  }, [detectedFormat, capabilityStatus, quality, fps, precisePreview]);
 
   const runActiveSessionCleanup = () => {
     const active = activeCleanupRef.current;
@@ -569,6 +611,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       cancelRef.current = true;
       exportSessionIdRef.current += 1;
       runActiveSessionCleanup();
+      // A download started just before closing may still be reading the stored file.
+      fileReleaser.releaseLater();
       setStatus('idle');
       setProgress(0);
       setEtaSec(null);
@@ -587,8 +631,53 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         activeCleanupRef.current = null;
         active.run();
       }
+      fileReleaserRef.current?.releaseLater();
     };
   }, []);
+
+  useEffect(() => {
+    if (deliveryEnv !== 'claude-artifact') return;
+    const runtime = getClaudeRuntime(window);
+    if (!runtime) return;
+    let active = true;
+    void resolveArtifactDownloads(runtime).then((api) => {
+      if (active) artifactDownloadsRef.current = api;
+    });
+    return () => {
+      active = false;
+    };
+  }, [deliveryEnv]);
+
+  // What the frame-accurate engine will really produce, for the Detected Format row.
+  const usesPreciseEngine = chooseExportEngine(quality) === 'precise';
+  const timelineMakesSound = useMemo(() => timelineHasAudio(audioClips, clips), [audioClips, clips]);
+  useEffect(() => {
+    if (!isOpen || !usesPreciseEngine) {
+      setPrecisePreview(null);
+      return;
+    }
+    let cancelled = false;
+    chooseExportPlan({
+      resolution: quality as ExportResolution,
+      fps,
+      width: targetRes.width,
+      height: targetRes.height,
+      bitrateQuality,
+      hasAudio: timelineMakesSound,
+    })
+      .then((r) => {
+        if (cancelled) return;
+        setPrecisePreview(
+          r.ok ? { label: planFormatLabel(r.plan), bitrate: r.plan.video.bitrate ?? 0, notes: r.plan.notes } : null
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPrecisePreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, usesPreciseEngine, quality, fps, targetRes.width, targetRes.height, bitrateQuality, timelineMakesSound]);
 
   useEffect(() => {
     return () => {
@@ -609,6 +698,112 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setStatus('idle');
   };
 
+  /**
+   * Runs the frame-accurate pipeline. Returns handled: true when the export finished, failed with
+   * a real error, or was cancelled; handled: false (with a note) when this browser/device cannot
+   * do it for this setting and the old engine should run instead.
+   */
+  const runPreciseExport = async (): Promise<{ handled: true } | { handled: false; note: string }> => {
+    cancelRef.current = false;
+    const sessionId = ++exportSessionIdRef.current;
+    const controller = new AbortController();
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const releaseWakeLock = () => {
+      wakeLock?.release().catch(() => {});
+      wakeLock = null;
+    };
+    activeCleanupRef.current = {
+      id: sessionId,
+      run: () => {
+        controller.abort();
+        releaseWakeLock();
+      },
+    };
+    const isStale = () =>
+      cancelRef.current || exportSessionIdRef.current !== sessionId || controller.signal.aborted;
+    const finishSession = () => {
+      releaseWakeLock();
+      if (activeCleanupRef.current?.id === sessionId) activeCleanupRef.current = null;
+    };
+
+    setStatus('rendering');
+    setProgress(0);
+    setEtaSec(null);
+    setErrorMsg('');
+    setFallbackNote(null);
+    setVerifiedMeta(null);
+    if (downloadUrl) {
+      URL.revokeObjectURL(downloadUrl);
+      setDownloadUrl(null);
+    }
+
+    if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
+      try {
+        const wl = await (
+          navigator as unknown as {
+            wakeLock: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+          }
+        ).wakeLock.request('screen');
+        if (isStale()) wl.release().catch(() => {});
+        else wakeLock = wl;
+      } catch {
+        // Wake lock optional on mobile browsers
+      }
+    }
+
+    let result: ExportPipelineResult;
+    try {
+      result = await runExportPipeline({
+        snapshot: { clips, textOverlays, vfxLayers, motionTracks, stickerOverlays },
+        audioClips,
+        durationSec: totalDuration,
+        resolution: quality as ExportResolution,
+        fps,
+        bitrateQuality,
+        width: targetRes.width,
+        height: targetRes.height,
+        mediaCache,
+        signal: controller.signal,
+        onProgress: (p) => {
+          if (isStale()) return;
+          setProgress(progressPercent(p));
+          setEtaSec(progressEtaSec(p));
+        },
+      });
+    } catch (err) {
+      // runExportPipeline reports failures as results; this only guards unexpected throws.
+      result = {
+        ok: false,
+        reason: 'failed',
+        message: `Export failed: ${err instanceof Error ? err.message : String(err)}`,
+        error: err,
+      };
+    }
+    finishSession();
+
+    if (result.ok) {
+      if (isStale()) {
+        // Cancelled or closed just as it finished: nobody will download it.
+        await result.release().catch(() => {});
+        return { handled: true };
+      }
+      fileReleaser.hold(result.release);
+      downloadFileRef.current = result.file;
+      setDownloadUrl(URL.createObjectURL(result.file));
+      setFileExt(result.fileExtension);
+      setFallbackNote(joinNotes(...result.notices));
+      setProgress(100);
+      setEtaSec(0);
+      setStatus('done');
+      return { handled: true };
+    }
+    if (isStale() || result.reason === 'cancelled') return { handled: true };
+    if (shouldFallBackToLegacy(result)) return { handled: false, note: legacyFallbackNote(result) };
+    setErrorMsg(result.message);
+    setStatus('error');
+    return { handled: true };
+  };
+
   const handleStartExport = async () => {
     if (totalDuration <= 0 || clips.length === 0) {
       setErrorMsg('Add at least one clip before exporting.');
@@ -623,7 +818,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
 
     // Synchronously unlock Web Audio inside user tap for Android Chrome
+    // (before any await, so it still counts as part of the tap if the old engine is used below).
     audioEngine.unlockAudio();
+
+    // The previous export's stored file is no longer needed once a new export starts.
+    void fileReleaser.releaseNow();
+    downloadFileRef.current = null;
+    setDownloadNote(null);
+
+    // Frame-accurate engine first (720p/1080p). It hands over to the old engine below only when
+    // this browser or device cannot do frame-by-frame export for this setting.
+    let engineNote: string | null = null;
+    if (chooseExportEngine(quality) === 'precise') {
+      const outcome = await runPreciseExport();
+      if (outcome.handled) return;
+      engineNote = outcome.note;
+    }
 
     cancelRef.current = false;
     setStatus('rendering');
@@ -730,7 +940,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
       sessionResources.recorder = recorder;
       setFileExt(usedExt);
-      setFallbackNote(note);
+      setFallbackNote(joinNotes(engineNote, note));
 
       const chunks = sessionResources.chunks!;
       const fallbackBlobType =
@@ -892,6 +1102,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       }
 
       const url = URL.createObjectURL(blob);
+      downloadFileRef.current = blob;
       setDownloadUrl(url);
       setProgress(100);
       setEtaSec(0);
@@ -1063,7 +1274,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   detectedFormat.supported ? 'text-violet-300' : 'text-rose-400'
                 }`}
               >
-                {detectedFormat.label} · {(detectedFormat.targetBitrate / 1_000_000).toFixed(1)} Mbps
+                {precisePreview ? precisePreview.label : detectedFormat.label} ·{' '}
+                {((precisePreview ? precisePreview.bitrate : detectedFormat.targetBitrate) / 1_000_000).toFixed(1)} Mbps
               </span>
             </div>
 
@@ -1176,6 +1388,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <a
                 href={downloadUrl}
                 download={`${safeSlug}_${quality}.${fileExt}`}
+                onClick={(e) => {
+                  // Normal browsers: the link downloads by itself (unchanged).
+                  if (deliveryEnv !== 'claude-artifact') return;
+                  e.preventDefault();
+                  const file = downloadFileRef.current;
+                  const api = artifactDownloadsRef.current;
+                  if (!file) {
+                    setDownloadNote('The exported file is no longer available. Please export again.');
+                    return;
+                  }
+                  if (!api) {
+                    setDownloadNote(ARTIFACT_DOWNLOADS_UNAVAILABLE_MESSAGE);
+                    return;
+                  }
+                  setDownloadNote(null);
+                  // Called inside the tap so the platform can show its save prompt.
+                  void saveWithArtifactDownloads(api, file, `${safeSlug}_${quality}.${fileExt}`).then((out) =>
+                    setDownloadNote(out.message)
+                  );
+                }}
                 className="flex-1 min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(139,92,246,0.4)]"
               >
                 <Download className="w-4 h-4" />
@@ -1191,12 +1423,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   setProgress(0);
                   setEtaSec(null);
                   setStatus('idle');
+                  // The finished file is not shown any more; delete it from storage.
+                  void fileReleaser.releaseNow();
+                  downloadFileRef.current = null;
+                  setDownloadNote(null);
                 }}
                 className="min-h-[46px] px-4 rounded-xl bg-[#181329] border border-white/10 text-xs font-semibold text-[#c7bfe3]"
               >
                 Re-export
               </button>
             </div>
+            {downloadNote && (
+              <p role="status" aria-live="polite" className="text-[11px] text-violet-300 text-center">
+                {downloadNote}
+              </p>
+            )}
           </div>
         )}
 

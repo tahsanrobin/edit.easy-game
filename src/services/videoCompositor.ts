@@ -1667,7 +1667,22 @@ function drawClipContent(
     Math.max(clip.trimStart, clip.trimStart + clipLocalTime * clip.speed)
   );
 
-  if (clip.sourceType === 'video' && clip.srcUrl) {
+  const exportFrame =
+    activeFrameSource && clip.sourceType === 'video' && clip.srcUrl
+      ? activeFrameSource.getFrame(clip, mediaTime, videoCacheKeyOverride ?? clip.srcUrl)
+      : null;
+
+  if (activeFrameSource && clip.sourceType === 'video' && clip.srcUrl) {
+    // Frame-accurate export: exact decoded frame, no live <video> element involved.
+    if (exportFrame) {
+      drawCoverImage(drawTargetCtx, exportFrame.image, exportFrame.width, exportFrame.height, width, height);
+    } else {
+      const thumb = clip.thumbnailUrl ? getOrLoadImage(clip.thumbnailUrl, cache) : null;
+      if (thumb) {
+        drawCoverImage(drawTargetCtx, thumb, thumb.naturalWidth, thumb.naturalHeight, width, height);
+      }
+    }
+  } else if (clip.sourceType === 'video' && clip.srcUrl) {
     const video = getOrCreateVideoElement(
       clip.srcUrl,
       cache,
@@ -2597,12 +2612,34 @@ function renderClipTransition(
   }
 }
 
+/** A decoded picture handed to the compositor by a frame source. */
+export interface ExportFrameImage {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
+/**
+ * Supplies the exact picture of a video clip at a media time. Used by the frame-accurate export
+ * engine: when set, video clips are drawn from these frames and no <video> element is created,
+ * played or seeked. `cacheKey` separates two uses of the same file in one frame (transitions).
+ * Returning null draws the clip's thumbnail instead.
+ */
+export interface ExportFrameSource {
+  getFrame(clip: VideoClip, mediaTime: number, cacheKey: string): ExportFrameImage | null;
+}
+
 export interface RenderTimelineFrameOptions {
   bypassColorGrade?: boolean;
   bypassChromaKey?: boolean;
   motionTracks?: MotionTrackData[];
   stickerOverlays?: StickerOverlay[];
+  /** Export only: draw video clips from exact decoded frames instead of live <video> elements. */
+  frameSource?: ExportFrameSource;
 }
+
+// Set only for the duration of one renderTimelineFrame call (rendering is synchronous).
+let activeFrameSource: ExportFrameSource | null = null;
 
 export function renderTimelineFrame(
   ctx: CanvasRenderingContext2D,
@@ -2615,6 +2652,40 @@ export function renderTimelineFrame(
   isPlaying: boolean,
   isMuted = true,
   vfxLayers: VfxLayer[] = [],
+  options?: RenderTimelineFrameOptions
+) {
+  const previousFrameSource = activeFrameSource;
+  activeFrameSource = options?.frameSource ?? null;
+  try {
+    renderTimelineFrameImpl(
+      ctx,
+      width,
+      height,
+      currentTime,
+      clips,
+      textOverlays,
+      cache,
+      isPlaying,
+      isMuted,
+      vfxLayers,
+      options
+    );
+  } finally {
+    activeFrameSource = previousFrameSource;
+  }
+}
+
+function renderTimelineFrameImpl(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  currentTime: number,
+  clips: VideoClip[],
+  textOverlays: TextOverlay[],
+  cache: MediaCache,
+  isPlaying: boolean,
+  isMuted: boolean,
+  vfxLayers: VfxLayer[],
   options?: RenderTimelineFrameOptions
 ) {
   const bypassColorGrade = Boolean(options?.bypassColorGrade);
@@ -2653,7 +2724,7 @@ export function renderTimelineFrame(
 
   const cacheLimit = getRecommendedVideoCacheLimit();
   // Lookahead-warm next V1 clip only when approaching cut or desktop budget allows
-  if (activeV1 && activeV1.index + 1 < v1Spans.length) {
+  if (!activeFrameSource && activeV1 && activeV1.index + 1 < v1Spans.length) {
     const nextClip = v1Spans[activeV1.index + 1].clip;
     const nearCut = activeV1.end - currentTime <= 1.25;
     if (nextClip.sourceType === 'video' && nextClip.srcUrl && (nearCut || cacheLimit > 3)) {

@@ -49,6 +49,31 @@ export function computeAudioMediaTime(clip: AudioClip, timelineTime: number): nu
   return Math.min(trimEnd, trimStart + elapsed * speed);
 }
 
+/**
+ * Fade-in / fade-out gain (0..1) of an audio clip at a timeline time. Shared by live playback
+ * and the offline export mixer so both apply identical fades.
+ */
+export function computeAudioFadeMultiplier(
+  clip: AudioClip,
+  currentTime: number,
+  effectiveDuration: number
+): number {
+  if (clip.muted) return 0;
+  const elapsed = Math.max(0, currentTime - clip.startTime);
+  const remaining = Math.max(0, clip.startTime + effectiveDuration - currentTime);
+  const fadeIn = Math.max(0, clip.fadeIn ?? 0);
+  const fadeOut = Math.max(0, clip.fadeOut ?? 0);
+
+  let mult = 1;
+  if (fadeIn > 0.05 && elapsed < fadeIn) {
+    mult *= elapsed / fadeIn;
+  }
+  if (fadeOut > 0.05 && remaining < fadeOut) {
+    mult *= remaining / fadeOut;
+  }
+  return Math.min(1, Math.max(0, mult));
+}
+
 export function isAudioClipAudible(clip: AudioClip, allClips: AudioClip[]): boolean {
   if (clip.muted) return false;
   const anySolo = allClips.some((c) => Boolean(c.solo));

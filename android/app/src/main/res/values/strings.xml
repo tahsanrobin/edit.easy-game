@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Edit EasyGame</string>
+    <string name="title_activity_main">Edit EasyGame</string>
+    <string name="package_name">com.editeasygame.app</string>
+    <string name="custom_url_scheme">com.editeasygame.app</string>
+</resources>

@@ -409,7 +409,11 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
       />
 
       {/* Tool Tab Strip */}
-      <div className="border-b border-white/10 bg-[#0b0914] px-2 py-1.5 flex items-center gap-1 overflow-x-auto studio-scroll shrink-0">
+      <div
+        role="tablist"
+        aria-label="Editing tools"
+        className="border-b border-white/[0.07] bg-[#0b0914] px-1.5 flex items-stretch gap-0.5 overflow-x-auto studio-scroll shrink-0"
+      >
         {TOOL_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -417,15 +421,21 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => onChangeTab(tab.id)}
-              className={`min-h-[42px] px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-[0_0_18px_rgba(139,92,246,0.45)] border border-violet-400/40'
-                  : 'text-[#9d94ba] hover:text-white hover:bg-white/6 border border-transparent'
+              className={`relative min-h-[44px] px-3 flex items-center gap-1.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                active ? 'text-white' : 'text-[#8f86ad] hover:text-[#d8d0f2]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className={`w-4 h-4 ${active ? 'text-violet-300' : ''}`} />
               <span>{tab.label}</span>
+              <span
+                aria-hidden="true"
+                className={`absolute left-2 right-2 bottom-0 h-[2px] rounded-full transition-colors ${
+                  active ? 'bg-violet-400' : 'bg-transparent'
+                }`}
+              />
             </button>
           );
         })}
