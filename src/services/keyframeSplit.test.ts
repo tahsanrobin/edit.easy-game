@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateClipKeyframes, splitClipKeyframes } from './videoCompositor.ts';
 import type { ClipKeyframe, VideoClip } from '../types/editor.ts';
+import { DEFAULT_ANIME_FX } from '../data/presets.ts';
 
 function kf(id: string, time: number, over: Partial<ClipKeyframe> = {}): ClipKeyframe {
   return { id, time, positionX: 0, positionY: 0, scale: 100, rotation: 0, opacity: 100, ...over };
@@ -23,7 +24,7 @@ function clipWith(keyframes: ClipKeyframe[]): VideoClip {
     transitionIn: 'none',
     transitionDuration: 0.3,
     volume: 100,
-    animeFx: { speedlines: false, impactFlash: false, glowAura: false, intensity: 50 },
+    animeFx: { ...DEFAULT_ANIME_FX },
     keyframes,
   } as VideoClip;
 }

@@ -51,8 +51,11 @@ export interface OfflineMixInput {
 export interface MixBlock {
   /** First sample of this block on the timeline (sample 0 = timeline time 0). */
   startFrame: number;
-  /** Planar samples, one Float32Array per channel. */
-  channels: Float32Array[];
+  /**
+   * Planar samples, one Float32Array per channel. Each owns a plain ArrayBuffer (not shared
+   * memory), which AudioBuffer.copyToChannel and AudioData require.
+   */
+  channels: Float32Array<ArrayBuffer>[];
 }
 
 export interface MixWarning {

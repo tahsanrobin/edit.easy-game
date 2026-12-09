@@ -32,7 +32,7 @@ export function timeStretchPlanar(
   outputLength: number,
   sampleRate: number,
   startSample = 0
-): Float32Array[] {
+): Float32Array<ArrayBuffer>[] {
   const channels = input.length;
   const out = Array.from({ length: channels }, () => new Float32Array(outputLength));
   if (outputLength <= 0 || channels === 0) return out;
