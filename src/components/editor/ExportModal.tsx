@@ -28,6 +28,23 @@ import {
   selectRecorderFormatForProfile,
   type ExportBitrateQuality,
 } from '../../services/deviceCompatibility';
+import { chooseExportPlan, type ExportResolution } from '../../services/export/codecLadder';
+import {
+  runExportPipeline,
+  timelineHasAudio,
+  type ExportPipelineResult,
+} from '../../services/export/exportPipeline';
+import {
+  chooseExportEngine,
+  createFileReleaser,
+  joinNotes,
+  legacyFallbackNote,
+  planFormatLabel,
+  progressEtaSec,
+  progressPercent,
+  shouldFallBackToLegacy,
+  type FileReleaser,
+} from '../../services/export/preciseExportSession';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -485,6 +502,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [verifiedMeta, setVerifiedMeta] = useState<string | null>(null);
   const [capabilityStatus, setCapabilityStatus] = useState<'supported' | 'unsupported' | 'unknown'>('unknown');
 
+  const [precisePreview, setPrecisePreview] = useState<{ label: string; bitrate: number; notes: string[] } | null>(null);
+  /** Finished frame-accurate export file, kept until its download link is no longer needed. */
+  const fileReleaserRef = useRef<FileReleaser | null>(null);
+  const fileReleaser = (fileReleaserRef.current ??= createFileReleaser());
+
   const cancelRef = useRef(false);
   const exportSessionIdRef = useRef(0);
   const activeCleanupRef = useRef<{ id: number; run: () => void } | null>(null);
@@ -536,11 +558,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (!detectedFormat.supported) {
       return detectedFormat.warning;
     }
+    // The frame-accurate engine has already checked this exact setting with the real encoders;
+    // the recorder warnings below are about the old engine, which will not be used.
+    if (precisePreview) {
+      return joinNotes(...precisePreview.notes);
+    }
     if (capabilityStatus === 'unsupported') {
       return `Browser MediaCapabilities indicates ${quality} @ ${fps} FPS (${detectedFormat.label}) may not be reliably encoded on this device. You can still try exporting, or switch to 720p @ 30 FPS / run Device Compatibility Check.`;
     }
     return detectedFormat.warning;
-  }, [detectedFormat, capabilityStatus, quality, fps]);
+  }, [detectedFormat, capabilityStatus, quality, fps, precisePreview]);
 
   const runActiveSessionCleanup = () => {
     const active = activeCleanupRef.current;
@@ -569,6 +596,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       cancelRef.current = true;
       exportSessionIdRef.current += 1;
       runActiveSessionCleanup();
+      // A download started just before closing may still be reading the stored file.
+      fileReleaser.releaseLater();
       setStatus('idle');
       setProgress(0);
       setEtaSec(null);
@@ -587,8 +616,40 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         activeCleanupRef.current = null;
         active.run();
       }
+      fileReleaserRef.current?.releaseLater();
     };
   }, []);
+
+  // What the frame-accurate engine will really produce, for the Detected Format row.
+  const usesPreciseEngine = chooseExportEngine(quality) === 'precise';
+  const timelineMakesSound = useMemo(() => timelineHasAudio(audioClips, clips), [audioClips, clips]);
+  useEffect(() => {
+    if (!isOpen || !usesPreciseEngine) {
+      setPrecisePreview(null);
+      return;
+    }
+    let cancelled = false;
+    chooseExportPlan({
+      resolution: quality as ExportResolution,
+      fps,
+      width: targetRes.width,
+      height: targetRes.height,
+      bitrateQuality,
+      hasAudio: timelineMakesSound,
+    })
+      .then((r) => {
+        if (cancelled) return;
+        setPrecisePreview(
+          r.ok ? { label: planFormatLabel(r.plan), bitrate: r.plan.video.bitrate ?? 0, notes: r.plan.notes } : null
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPrecisePreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, usesPreciseEngine, quality, fps, targetRes.width, targetRes.height, bitrateQuality, timelineMakesSound]);
 
   useEffect(() => {
     return () => {
@@ -609,6 +670,111 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setStatus('idle');
   };
 
+  /**
+   * Runs the frame-accurate pipeline. Returns handled: true when the export finished, failed with
+   * a real error, or was cancelled; handled: false (with a note) when this browser/device cannot
+   * do it for this setting and the old engine should run instead.
+   */
+  const runPreciseExport = async (): Promise<{ handled: true } | { handled: false; note: string }> => {
+    cancelRef.current = false;
+    const sessionId = ++exportSessionIdRef.current;
+    const controller = new AbortController();
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const releaseWakeLock = () => {
+      wakeLock?.release().catch(() => {});
+      wakeLock = null;
+    };
+    activeCleanupRef.current = {
+      id: sessionId,
+      run: () => {
+        controller.abort();
+        releaseWakeLock();
+      },
+    };
+    const isStale = () =>
+      cancelRef.current || exportSessionIdRef.current !== sessionId || controller.signal.aborted;
+    const finishSession = () => {
+      releaseWakeLock();
+      if (activeCleanupRef.current?.id === sessionId) activeCleanupRef.current = null;
+    };
+
+    setStatus('rendering');
+    setProgress(0);
+    setEtaSec(null);
+    setErrorMsg('');
+    setFallbackNote(null);
+    setVerifiedMeta(null);
+    if (downloadUrl) {
+      URL.revokeObjectURL(downloadUrl);
+      setDownloadUrl(null);
+    }
+
+    if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
+      try {
+        const wl = await (
+          navigator as unknown as {
+            wakeLock: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+          }
+        ).wakeLock.request('screen');
+        if (isStale()) wl.release().catch(() => {});
+        else wakeLock = wl;
+      } catch {
+        // Wake lock optional on mobile browsers
+      }
+    }
+
+    let result: ExportPipelineResult;
+    try {
+      result = await runExportPipeline({
+        snapshot: { clips, textOverlays, vfxLayers, motionTracks, stickerOverlays },
+        audioClips,
+        durationSec: totalDuration,
+        resolution: quality as ExportResolution,
+        fps,
+        bitrateQuality,
+        width: targetRes.width,
+        height: targetRes.height,
+        mediaCache,
+        signal: controller.signal,
+        onProgress: (p) => {
+          if (isStale()) return;
+          setProgress(progressPercent(p));
+          setEtaSec(progressEtaSec(p));
+        },
+      });
+    } catch (err) {
+      // runExportPipeline reports failures as results; this only guards unexpected throws.
+      result = {
+        ok: false,
+        reason: 'failed',
+        message: `Export failed: ${err instanceof Error ? err.message : String(err)}`,
+        error: err,
+      };
+    }
+    finishSession();
+
+    if (result.ok) {
+      if (isStale()) {
+        // Cancelled or closed just as it finished: nobody will download it.
+        await result.release().catch(() => {});
+        return { handled: true };
+      }
+      fileReleaser.hold(result.release);
+      setDownloadUrl(URL.createObjectURL(result.file));
+      setFileExt(result.fileExtension);
+      setFallbackNote(joinNotes(...result.notices));
+      setProgress(100);
+      setEtaSec(0);
+      setStatus('done');
+      return { handled: true };
+    }
+    if (isStale() || result.reason === 'cancelled') return { handled: true };
+    if (shouldFallBackToLegacy(result)) return { handled: false, note: legacyFallbackNote(result) };
+    setErrorMsg(result.message);
+    setStatus('error');
+    return { handled: true };
+  };
+
   const handleStartExport = async () => {
     if (totalDuration <= 0 || clips.length === 0) {
       setErrorMsg('Add at least one clip before exporting.');
@@ -623,7 +789,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
 
     // Synchronously unlock Web Audio inside user tap for Android Chrome
+    // (before any await, so it still counts as part of the tap if the old engine is used below).
     audioEngine.unlockAudio();
+
+    // The previous export's stored file is no longer needed once a new export starts.
+    void fileReleaser.releaseNow();
+
+    // Frame-accurate engine first (720p/1080p). It hands over to the old engine below only when
+    // this browser or device cannot do frame-by-frame export for this setting.
+    let engineNote: string | null = null;
+    if (chooseExportEngine(quality) === 'precise') {
+      const outcome = await runPreciseExport();
+      if (outcome.handled) return;
+      engineNote = outcome.note;
+    }
 
     cancelRef.current = false;
     setStatus('rendering');
@@ -730,7 +909,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
       sessionResources.recorder = recorder;
       setFileExt(usedExt);
-      setFallbackNote(note);
+      setFallbackNote(joinNotes(engineNote, note));
 
       const chunks = sessionResources.chunks!;
       const fallbackBlobType =
@@ -1063,7 +1242,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   detectedFormat.supported ? 'text-violet-300' : 'text-rose-400'
                 }`}
               >
-                {detectedFormat.label} · {(detectedFormat.targetBitrate / 1_000_000).toFixed(1)} Mbps
+                {precisePreview ? precisePreview.label : detectedFormat.label} ·{' '}
+                {((precisePreview ? precisePreview.bitrate : detectedFormat.targetBitrate) / 1_000_000).toFixed(1)} Mbps
               </span>
             </div>
 
@@ -1191,6 +1371,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   setProgress(0);
                   setEtaSec(null);
                   setStatus('idle');
+                  // The finished file is not shown any more; delete it from storage.
+                  void fileReleaser.releaseNow();
                 }}
                 className="min-h-[46px] px-4 rounded-xl bg-[#181329] border border-white/10 text-xs font-semibold text-[#c7bfe3]"
               >
