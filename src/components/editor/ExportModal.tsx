@@ -45,6 +45,14 @@ import {
   shouldFallBackToLegacy,
   type FileReleaser,
 } from '../../services/export/preciseExportSession';
+import {
+  ARTIFACT_DOWNLOADS_UNAVAILABLE_MESSAGE,
+  detectDeliveryEnvironment,
+  getClaudeRuntime,
+  resolveArtifactDownloads,
+  saveWithArtifactDownloads,
+  type ArtifactDownloadsApi,
+} from '../../services/export/downloadDelivery';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -507,6 +515,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const fileReleaserRef = useRef<FileReleaser | null>(null);
   const fileReleaser = (fileReleaserRef.current ??= createFileReleaser());
 
+  // Download delivery: in the Claude artifact panel <a download> is blocked, so the finished
+  // file is saved through the panel's downloads capability instead (see downloadDelivery.ts).
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const downloadFileRef = useRef<Blob | null>(null);
+  const artifactDownloadsRef = useRef<ArtifactDownloadsApi | null>(null);
+  const deliveryEnv = useMemo(() => detectDeliveryEnvironment(typeof window === 'undefined' ? null : window), []);
+
   const cancelRef = useRef(false);
   const exportSessionIdRef = useRef(0);
   const activeCleanupRef = useRef<{ id: number; run: () => void } | null>(null);
@@ -619,6 +634,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       fileReleaserRef.current?.releaseLater();
     };
   }, []);
+
+  useEffect(() => {
+    if (deliveryEnv !== 'claude-artifact') return;
+    const runtime = getClaudeRuntime(window);
+    if (!runtime) return;
+    let active = true;
+    void resolveArtifactDownloads(runtime).then((api) => {
+      if (active) artifactDownloadsRef.current = api;
+    });
+    return () => {
+      active = false;
+    };
+  }, [deliveryEnv]);
 
   // What the frame-accurate engine will really produce, for the Detected Format row.
   const usesPreciseEngine = chooseExportEngine(quality) === 'precise';
@@ -760,6 +788,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         return { handled: true };
       }
       fileReleaser.hold(result.release);
+      downloadFileRef.current = result.file;
       setDownloadUrl(URL.createObjectURL(result.file));
       setFileExt(result.fileExtension);
       setFallbackNote(joinNotes(...result.notices));
@@ -794,6 +823,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
     // The previous export's stored file is no longer needed once a new export starts.
     void fileReleaser.releaseNow();
+    downloadFileRef.current = null;
+    setDownloadNote(null);
 
     // Frame-accurate engine first (720p/1080p). It hands over to the old engine below only when
     // this browser or device cannot do frame-by-frame export for this setting.
@@ -1071,6 +1102,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       }
 
       const url = URL.createObjectURL(blob);
+      downloadFileRef.current = blob;
       setDownloadUrl(url);
       setProgress(100);
       setEtaSec(0);
@@ -1356,6 +1388,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <a
                 href={downloadUrl}
                 download={`${safeSlug}_${quality}.${fileExt}`}
+                onClick={(e) => {
+                  // Normal browsers: the link downloads by itself (unchanged).
+                  if (deliveryEnv !== 'claude-artifact') return;
+                  e.preventDefault();
+                  const file = downloadFileRef.current;
+                  const api = artifactDownloadsRef.current;
+                  if (!file) {
+                    setDownloadNote('The exported file is no longer available. Please export again.');
+                    return;
+                  }
+                  if (!api) {
+                    setDownloadNote(ARTIFACT_DOWNLOADS_UNAVAILABLE_MESSAGE);
+                    return;
+                  }
+                  setDownloadNote(null);
+                  // Called inside the tap so the platform can show its save prompt.
+                  void saveWithArtifactDownloads(api, file, `${safeSlug}_${quality}.${fileExt}`).then((out) =>
+                    setDownloadNote(out.message)
+                  );
+                }}
                 className="flex-1 min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(139,92,246,0.4)]"
               >
                 <Download className="w-4 h-4" />
@@ -1373,12 +1425,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   setStatus('idle');
                   // The finished file is not shown any more; delete it from storage.
                   void fileReleaser.releaseNow();
+                  downloadFileRef.current = null;
+                  setDownloadNote(null);
                 }}
                 className="min-h-[46px] px-4 rounded-xl bg-[#181329] border border-white/10 text-xs font-semibold text-[#c7bfe3]"
               >
                 Re-export
               </button>
             </div>
+            {downloadNote && (
+              <p role="status" aria-live="polite" className="text-[11px] text-violet-300 text-center">
+                {downloadNote}
+              </p>
+            )}
           </div>
         )}
 
