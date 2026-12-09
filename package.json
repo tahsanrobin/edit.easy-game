@@ -12,6 +12,9 @@
     "test": "node -e \"const fs=require('fs'),cp=require('child_process'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):e.name.endsWith('.test.ts')?[p.join(d,e.name)]:[]);for(const f of walk('src').sort()){console.log('RUN',f);cp.execFileSync(process.platform==='win32'?'npx.cmd':'npx',['tsx',f],{stdio:'inherit'});}\""
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
