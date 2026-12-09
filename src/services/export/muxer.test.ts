@@ -11,6 +11,7 @@ import {
   muxerAudioCodecFor,
   muxerVideoCodecFor,
   MuxValidationError,
+  opusPreSkipSamples,
   type EncodedChunkLike,
   type ExportMuxer,
   type ExportMuxerOptions,
@@ -383,6 +384,52 @@ test('a storage failure (device full) stops the export with the storage error', 
   fail = true;
   await assert.rejects(feed(muxer, s), /ran out of storage space/);
   await assert.rejects(muxer.finalize(), { name: 'AbortError' });
+});
+
+const OPUS_HEAD_312 = new Uint8Array([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0]);
+
+test('reads the Opus pre-skip from the encoder header', () => {
+  assert.equal(opusPreSkipSamples(OPUS_HEAD_312), 312);
+  assert.equal(opusPreSkipSamples(OPUS_HEAD_312.buffer), 312);
+  assert.equal(opusPreSkipSamples(undefined), 0);
+  assert.equal(opusPreSkipSamples(new Uint8Array([0x11, 0x90])), 0, 'AAC config is not OpusHead');
+});
+
+test('Opus priming: track shifted back by pre-skip and recorded as WebM CodecDelay', async () => {
+  const s: Scenario = { container: 'webm', videoCodec: 'vp09.00.40.08', fps: 30, durationSec: 1 };
+  const muxer = await createExportMuxer(optionsFor(s, await memoryWriter('webm')));
+  const audio = audioPackets('webm', 1 + 312 / SR);
+  const frames = computeFrameCount(1, 30);
+  let a = 0;
+  for (let i = 0; i < frames; i++) {
+    while (a < audio.length && audio[a].timestamp < frameTimestampUs(i + 1, 30)) {
+      await muxer.addAudioChunk(audio[a], a === 0 ? { decoderConfig: { codec: 'opus', numberOfChannels: 2, sampleRate: SR, description: OPUS_HEAD_312 } } : undefined);
+      a++;
+    }
+    await muxer.addVideoChunk(chunk(i === 0 ? 'key' : 'delta', frameTimestampUs(i, 30), frameDurationUs(i, 30)), i === 0 ? videoMeta('webm', 'vp09.00.40.08') : undefined);
+  }
+  for (; a < audio.length; a++) await muxer.addAudioChunk(audio[a]);
+  const result = await muxer.finalize();
+  assert.equal(Math.round(result.audioStartSec! * 1e6), -6500, 'first packet 6.5 ms before 0');
+  const bytes = new Uint8Array(await result.file.arrayBuffer());
+  const header = Buffer.from(bytes.subarray(0, 4096));
+  const at = header.indexOf(Buffer.from([0x56, 0xaa])); // Matroska CodecDelay element
+  assert.ok(at >= 0, 'CodecDelay written');
+  // Element: id (2 bytes), size (1 byte: 0x80 | n), value (n bytes, big-endian, nanoseconds)
+  const n = header[at + 2] & 0x7f;
+  assert.ok(header[at + 2] & 0x80 && n >= 1 && n <= 8);
+  assert.equal(header.readUIntBE(at + 3, n), 6_500_000);
+});
+
+test('Opus encoder that already starts before 0 is not shifted twice', async () => {
+  const s: Scenario = { container: 'webm', videoCodec: 'vp09.00.40.08', fps: 30, durationSec: 1 };
+  const muxer = await createExportMuxer(optionsFor(s, await memoryWriter('webm')));
+  const audio = audioPackets('webm', 1 + 312 / SR, -6500);
+  await muxer.addAudioChunk(audio[0], { decoderConfig: { codec: 'opus', numberOfChannels: 2, sampleRate: SR, description: OPUS_HEAD_312 } });
+  for (const pk of audio.slice(1)) await muxer.addAudioChunk(pk);
+  for (let i = 0; i < 30; i++) await muxer.addVideoChunk(chunk(i === 0 ? 'key' : 'delta', frameTimestampUs(i, 30), 33_333), i === 0 ? videoMeta('webm', 'vp09.00.40.08') : undefined);
+  const result = await muxer.finalize();
+  assert.equal(Math.round(result.audioStartSec! * 1e6), -6500);
 });
 
 test('end-to-end with capped memory storage: finished file is complete and the right size', async () => {

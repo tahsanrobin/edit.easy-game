@@ -55,6 +55,22 @@ const ALLOWED: Record<ExportContainer, { video: MuxerVideoCodec[]; audio: MuxerA
   webm: { video: ['vp9', 'vp8'], audio: ['opus'] },
 };
 
+/**
+ * Opus priming length from an OpusHead header (the AudioEncoder's decoderConfig.description):
+ * bytes 0–7 "OpusHead", 8 version, 9 channels, 10–11 pre-skip (little-endian, at 48 kHz).
+ * Returns 0 when there is no valid header.
+ */
+export function opusPreSkipSamples(description: AllowSharedBufferSource | undefined | null): number {
+  if (!description) return 0;
+  const bytes = ArrayBuffer.isView(description)
+    ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
+    : new Uint8Array(description);
+  if (bytes.length < 12) return 0;
+  const magic = String.fromCharCode(...bytes.subarray(0, 8));
+  if (magic !== 'OpusHead') return 0;
+  return bytes[10] | (bytes[11] << 8);
+}
+
 /** The parts of EncodedVideoChunk / EncodedAudioChunk the muxer uses (lets tests supply plain objects). */
 export interface EncodedChunkLike {
   readonly type: 'key' | 'delta';
@@ -191,13 +207,16 @@ export async function createExportMuxer(options: ExportMuxerOptions): Promise<Ex
   let audioStartUs: number | null = null;
   let audioEndUs = 0;
 
-  const toPacket = (chunk: EncodedChunkLike, durationUs: number) => {
+  /** Added to every audio timestamp (negative for Opus pre-skip; see addAudioChunk). */
+  let audioOffsetUs = 0;
+
+  const toPacket = (chunk: EncodedChunkLike, durationUs: number, timestampUs = chunk.timestamp) => {
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
     return new mb.EncodedPacket(
       data,
       chunk.type,
-      chunk.timestamp / MICROSECONDS_PER_SECOND,
+      timestampUs / MICROSECONDS_PER_SECOND,
       durationUs / MICROSECONDS_PER_SECOND
     );
   };
@@ -246,21 +265,31 @@ export async function createExportMuxer(options: ExportMuxerOptions): Promise<Ex
         const durationUs = chunk.duration ?? 0;
         if (!(durationUs > 0)) throw new MuxValidationError('Audio chunk has no duration.');
         if (audioStartUs === null) {
-          audioStartUs = chunk.timestamp;
+          // Opus encoders begin with `pre-skip` priming samples. When the encoder stamps its first
+          // packet at 0 (Chrome does), the real sound starts pre-skip later, so shift the track
+          // back; the container then records the delay (WebM CodecDelay) and players trim it.
+          // Skipped if the encoder already put priming before 0, so it is never applied twice.
+          if (audioCodec === 'opus' && chunk.timestamp >= 0) {
+            const preSkip = opusPreSkipSamples(meta?.decoderConfig?.description);
+            if (preSkip > 0) audioOffsetUs = -Math.round((preSkip * MICROSECONDS_PER_SECOND) / 48000);
+          }
+          const start = chunk.timestamp + audioOffsetUs;
+          audioStartUs = start;
           if (
-            chunk.timestamp > AUDIO_START_LATE_TOLERANCE_SEC * MICROSECONDS_PER_SECOND ||
-            chunk.timestamp < -AUDIO_START_EARLY_TOLERANCE_SEC * MICROSECONDS_PER_SECOND
+            start > AUDIO_START_LATE_TOLERANCE_SEC * MICROSECONDS_PER_SECOND ||
+            start < -AUDIO_START_EARLY_TOLERANCE_SEC * MICROSECONDS_PER_SECOND
           ) {
             throw new MuxValidationError(
-              `Audio starts at ${(chunk.timestamp / 1000).toFixed(1)} ms instead of 0, so it would be out of sync with the video.`
+              `Audio starts at ${(start / 1000).toFixed(1)} ms instead of 0, so it would be out of sync with the video.`
             );
           }
-        } else if (chunk.timestamp < audioEndUs - 1) {
+        } else if (chunk.timestamp + audioOffsetUs < audioEndUs - 1) {
           throw new MuxValidationError('Audio chunks arrived out of order.');
         }
+        const timestampUs = chunk.timestamp + audioOffsetUs;
         audioPackets++;
-        audioEndUs = Math.max(audioEndUs, chunk.timestamp + durationUs);
-        await audioSource.add(toPacket(chunk, durationUs), meta);
+        audioEndUs = Math.max(audioEndUs, timestampUs + durationUs);
+        await audioSource.add(toPacket(chunk, durationUs, timestampUs), meta);
       });
     },
 

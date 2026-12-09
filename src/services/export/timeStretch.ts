@@ -5,13 +5,23 @@
  * The offline export mixer must match that, so sped-up or slowed audio is stretched here
  * instead of being resampled (which would raise or lower the pitch).
  *
- * Sync guarantee: the output always has exactly `outputLength` samples, the clip's length on
- * the timeline, so stretching can never shift audio against video.
+ * Length: the output always has exactly `outputLength` samples, the clip's length on the
+ * timeline, so timing errors never build up along a clip or carry into the next one.
+ *
+ * Timing accuracy inside a speed-changed clip (measured 9 Dec 2026, 1 kHz beeps, onset detection;
+ * 1× clips are copied sample-exact and have no error):
+ *   1.5× : sharp sounds land about +9 to +10 ms late
+ *   2×   : about +7 to +10 ms late
+ *   0.5× : about -22 to -27 ms (early)
+ * The cause is the 40 ms analysis frames, which spread a sudden sound over a frame. These errors
+ * are below the ~45 ms of early audio that viewers usually notice, but they are larger than
+ * TOLERANCE_SEC below: that value only limits the alignment search, not overall accuracy.
+ * Kept as is (owner decision, Option A) because the pitch must match the live preview.
  */
 
 const FRAME_SEC = 0.04; // analysis frame (40 ms)
-// How far a frame may move to line up with the previous one. This is also the most any sound can
-// shift in time (it never accumulates), so it is kept small to protect audio-video sync.
+// How far a frame may move to line up with the previous one. This bounds the alignment search
+// only; see the accuracy table above for how far sounds actually move.
 const TOLERANCE_SEC = 0.006;
 const DECIMATE = 4; // similarity search runs on every 4th sample, which is fast enough for long clips
 

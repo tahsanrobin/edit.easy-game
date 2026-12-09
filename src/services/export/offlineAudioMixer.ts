@@ -3,13 +3,16 @@
  *
  * The whole soundtrack is rendered with OfflineAudioContext, independent of video rendering
  * speed, so beats and clips land at exact sample positions however slow the device is.
- * Audio sample 0 is timeline time 0, the same origin as video frame 0, so audio and video
- * cannot drift apart.
+ * Audio sample 0 is timeline time 0, the same origin as video frame 0 (the limiter's look-ahead
+ * delay is measured and removed), so audio and video cannot drift apart. Measured in Chrome:
+ * at 1× speed, sounds land within 0.1 ms of their source timing.
  *
  * Sources and the live-preview rules they follow:
  *  - imported audio (A1-A3): trim, speed (pitch kept, as playbackRate does live), volume,
  *    fades, mute/solo and ducking via the same helpers as audioEngine.syncPlayback
  *  - sound of video clips (all video tracks): trim, speed (pitch kept), volume capped at 100%
+ *  Pitch-kept speed changes move sharp sounds by up to about +10 ms (1.5×, 2×) or -27 ms (0.5×)
+ *  inside the clip; see timeStretch.ts for the measured figures.
  *  - built-in music/SFX: every beat scheduled at its exact step time with the shared synth voices
  *  - master: the same limiter settings as live playback
  *
@@ -240,6 +243,42 @@ async function renderWindow(
   return ctx.startRendering();
 }
 
+/** Index of the loudest sample: where an impulse sent through a chain comes out. */
+export function impulseLatencyFrames(samples: Float32Array): number {
+  let at = 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.abs(samples[i]);
+    if (v > peak) {
+      peak = v;
+      at = i;
+    }
+  }
+  return peak > 1e-4 ? at : 0;
+}
+
+const MAX_MASTER_LATENCY_FRAMES = Math.round(0.05 * EXPORT_SAMPLE_RATE);
+let masterLatency: Promise<number> | null = null;
+
+/**
+ * Delay added by the master chain, in samples. The limiter (DynamicsCompressorNode) looks ahead,
+ * which delays everything by a fixed amount (6 ms in Chromium). Live playback has the same delay;
+ * for export it is measured once with an impulse and removed, so sample 0 is timeline time 0.
+ */
+export function masterChainLatencyFrames(): Promise<number> {
+  masterLatency ??= (async () => {
+    const ctx = new OfflineAudioContext({ numberOfChannels: 1, length: 4096, sampleRate: EXPORT_SAMPLE_RATE });
+    const impulse = new AudioBuffer({ length: 1, numberOfChannels: 1, sampleRate: EXPORT_SAMPLE_RATE });
+    impulse.getChannelData(0)[0] = 0.25; // below the limiter threshold
+    const node = new AudioBufferSourceNode(ctx, { buffer: impulse });
+    node.connect(makeMasterChain(ctx));
+    node.start(0);
+    const out = await ctx.startRendering();
+    return Math.min(MAX_MASTER_LATENCY_FRAMES, impulseLatencyFrames(out.getChannelData(0)));
+  })().catch(() => 0);
+  return masterLatency;
+}
+
 /**
  * Render the soundtrack block by block. Each block is exactly the samples for
  * [k * blockSec, (k + 1) * blockSec) of the timeline (last block shorter), already mixed.
@@ -250,14 +289,16 @@ export async function* renderOfflineMixBlocks(input: OfflineMixInput): AsyncGene
   const blockFrames = Math.round((input.blockSec ?? 30) * sr);
   const prepared = await prepareMix(input);
   const preRollFrames = Math.round(PRE_ROLL_SEC * sr);
+  // Render that many samples further and skip them, so the limiter delay is not in the file.
+  const latency = await masterChainLatencyFrames();
 
   for (let start = 0; start < totalFrames; start += blockFrames) {
     checkAbort(input.signal);
     const frames = Math.min(blockFrames, totalFrames - start);
     const lead = Math.min(preRollFrames, start);
-    const rendered = await renderWindow(prepared, (start - lead) / sr, (start + frames) / sr);
+    const rendered = await renderWindow(prepared, (start - lead) / sr, (start + frames + latency) / sr);
     const channels = Array.from({ length: EXPORT_CHANNELS }, (_, ch) =>
-      rendered.getChannelData(ch).slice(lead, lead + frames)
+      rendered.getChannelData(ch).slice(lead + latency, lead + latency + frames)
     );
     yield { startFrame: start, channels, warnings: prepared.warnings };
   }
