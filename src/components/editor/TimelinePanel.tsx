@@ -549,15 +549,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       <div
         key={trackId}
         title={title}
-        className={`${heightClass} rounded-md px-1 flex items-center justify-between gap-0.5 border transition-colors ${
+        className={`${heightClass} rounded-md pl-1.5 pr-0.5 flex items-center justify-between gap-0.5 border transition-colors ${
           locked
             ? 'bg-rose-950/35 border-rose-500/35 text-rose-200'
             : accentClass
         }`}
       >
-        <div className="flex items-center gap-0.5 text-[10px] font-mono-tabular font-semibold min-w-0">
-          {icon}
-          <span className="truncate">{trackId}</span>
+        <div className="flex items-center gap-1 text-[10px] font-mono-tabular font-semibold tracking-tight min-w-0">
+          <span className="hidden sm:inline-flex shrink-0">{icon}</span>
+          <span className="whitespace-nowrap">{trackId}</span>
         </div>
         {onToggleTrackLock && (
           <button
@@ -571,7 +571,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 : 'text-[#8f86ad] hover:text-white hover:bg-white/10'
             }`}
           >
-            {locked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+            {locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3 opacity-60" />}
           </button>
         )}
       </div>
@@ -1102,38 +1102,51 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   const ticksCount = Math.ceil(timelineLength);
 
+  // Shared toolbar button styles: quiet "ghost" buttons, with one clear on-state.
+  const tbBase =
+    'min-h-[38px] min-w-[38px] px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-35 disabled:pointer-events-none';
+  const tbIdle = `${tbBase} text-[#b9b1d6] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1]`;
+  const tbOn = `${tbBase} bg-violet-500/15 text-violet-100 ring-1 ring-inset ring-violet-400/45`;
+  const tbAccent = `${tbBase} bg-cyan-500/10 text-cyan-100 ring-1 ring-inset ring-cyan-400/35 hover:bg-cyan-500/20`;
+  const tbDivider = <span aria-hidden="true" className="w-px h-5 bg-white/10 mx-0.5 shrink-0" />;
+
   return (
     <div className="bg-[#0b0914] border-b border-white/10 flex flex-col select-none shrink-0 lg:shrink lg:flex-1 lg:min-h-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] relative">
       {/* Timeline Action Bar */}
-      <div className="px-2.5 sm:px-3 py-1.5 border-b border-white/8 bg-[#0e0b1a]/80 flex items-center justify-between gap-1.5 overflow-x-auto studio-scroll">
-        <div className="flex items-center gap-1.5 shrink-0">
+      <div className="px-1.5 sm:px-3 py-1 border-b border-white/[0.07] bg-[#0b0914] flex items-center justify-between gap-1 overflow-x-auto studio-scroll">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={onSplitAtPlayhead}
             disabled={clips.length === 0 && selectedItem?.kind !== 'audio'}
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-lg bg-[#161126] hover:bg-[#1f1836] active:scale-[0.98] border border-white/10 text-xs font-semibold text-white flex items-center gap-1 transition-all disabled:opacity-40 whitespace-nowrap"
+            className={`${tbIdle} px-2.5 text-white`}
           >
-            <Scissors className="w-3.5 h-3.5 text-violet-400" />
+            <Scissors className="w-4 h-4 text-violet-300" />
             <span>Split</span>
           </button>
 
           <button
             type="button"
             onClick={onAddMediaClick}
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-lg bg-[#161126] hover:bg-[#1f1836] active:scale-[0.98] border border-white/10 text-xs font-semibold text-white flex items-center gap-1 transition-all whitespace-nowrap"
+            aria-label="Add media"
+            title="Add photos or video"
+            className={tbIdle}
           >
-            <Plus className="w-3.5 h-3.5 text-violet-400" />
-            <span className="hidden xs:inline sm:inline">Media</span>
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">Media</span>
           </button>
+
+          {tbDivider}
 
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
             aria-label="Undo last edit"
-            className="min-h-[40px] min-w-[40px] px-2 rounded-lg bg-[#161126] hover:bg-[#1f1836] border border-white/10 text-xs font-medium text-[#c7bfe3] flex items-center justify-center gap-1 transition-colors disabled:opacity-35"
+            title="Undo"
+            className={tbIdle}
           >
-            <Undo2 className="w-3.5 h-3.5" />
+            <Undo2 className="w-4 h-4" />
           </button>
 
           {onRedo && (
@@ -1142,11 +1155,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onClick={onRedo}
               disabled={!canRedo}
               aria-label="Redo edit"
-              className="min-h-[40px] min-w-[40px] px-2 rounded-lg bg-[#161126] hover:bg-[#1f1836] border border-white/10 text-xs font-medium text-[#c7bfe3] flex items-center justify-center gap-1 transition-colors disabled:opacity-35"
+              title="Redo"
+              className={tbIdle}
             >
-              <Redo2 className="w-3.5 h-3.5" />
+              <Redo2 className="w-4 h-4" />
             </button>
           )}
+
+          {(onToggleSnap || onToggleRipple || onToggleMultiSelectMode) && tbDivider}
 
           {/* Magnetic Snap & Ripple Toggles */}
           {onToggleSnap && (
@@ -1154,14 +1170,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={onToggleSnap}
               aria-pressed={snapEnabled}
+              aria-label="Magnetic snap"
               title="Toggle Magnetic Snapping"
-              className={`min-h-[40px] px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-                snapEnabled
-                  ? 'bg-violet-600/30 border-violet-400 text-white shadow-[0_0_12px_rgba(139,92,246,0.3)]'
-                  : 'bg-[#161126] border-white/10 text-[#9d94ba] hover:text-white'
-              }`}
+              className={snapEnabled ? tbOn : tbIdle}
             >
-              <Magnet className="w-3.5 h-3.5" />
+              <Magnet className="w-4 h-4" />
               <span className="hidden md:inline">Snap</span>
             </button>
           )}
@@ -1171,14 +1184,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={onToggleRipple}
               aria-pressed={rippleEnabled}
+              aria-label="Ripple edit"
               title="Toggle Ripple Editing (auto-shift downstream tracks on V1 trim/delete)"
-              className={`min-h-[40px] px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-                rippleEnabled
-                  ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100 shadow-[0_0_12px_rgba(217,70,239,0.35)]'
-                  : 'bg-[#161126] border-white/10 text-[#9d94ba] hover:text-white'
-              }`}
+              className={rippleEnabled ? tbOn : tbIdle}
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <ArrowLeftRight className="w-4 h-4" />
               <span className="hidden md:inline">Ripple</span>
             </button>
           )}
@@ -1189,17 +1199,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={onToggleMultiSelectMode}
               aria-pressed={isMultiSelectMode}
+              aria-label="Multi-select"
               title="Multi-select clips to Group or Create Nested Sequence"
-              className={`min-h-[40px] px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-                isMultiSelectMode
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                  : 'bg-[#161126] border-white/10 text-[#9d94ba] hover:text-white'
-              }`}
+              className={isMultiSelectMode ? tbOn : tbIdle}
             >
-              <CheckSquare className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">
-                {multiSelectedItems.length > 0 ? `Selected (${multiSelectedItems.length})` : 'Multi'}
-              </span>
+              <CheckSquare className="w-4 h-4" />
+              {multiSelectedItems.length > 0 ? (
+                <span className="font-mono-tabular">{multiSelectedItems.length}</span>
+              ) : (
+                <span className="hidden lg:inline">Multi</span>
+              )}
             </button>
           )}
 
@@ -1208,9 +1217,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={onGroupSelection}
               title="Group selected items so they move together"
-              className="min-h-[40px] px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white flex items-center gap-1 whitespace-nowrap"
+              className={`${tbBase} px-2.5 bg-violet-600 hover:bg-violet-500 text-white`}
             >
-              <Link2 className="w-3.5 h-3.5" />
+              <Link2 className="w-4 h-4" />
               <span>Group ({multiSelectedItems.length})</span>
             </button>
           )}
@@ -1219,10 +1228,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <button
               type="button"
               onClick={onUngroupSelection}
+              aria-label="Ungroup"
               title="Ungroup linked clips"
-              className="min-h-[40px] px-2.5 rounded-lg bg-[#161126] hover:bg-[#231b3d] border border-violet-500/40 text-xs font-semibold text-violet-200 flex items-center gap-1 whitespace-nowrap"
+              className={tbOn}
             >
-              <Unlink2 className="w-3.5 h-3.5" />
+              <Unlink2 className="w-4 h-4" />
               <span className="hidden sm:inline">Ungroup</span>
             </button>
           )}
@@ -1232,9 +1242,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={onCreateNestedSequence}
               title="Pack selection into a Compound / Nested Sequence"
-              className="min-h-[40px] px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-xs font-semibold text-cyan-100 flex items-center gap-1 whitespace-nowrap"
+              className={`${tbAccent} px-2.5`}
             >
-              <Package className="w-3.5 h-3.5" />
+              <Package className="w-4 h-4" />
               <span>Nest</span>
             </button>
           )}
@@ -1244,9 +1254,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               type="button"
               onClick={() => onUnnestSequence(selectedSeqClip.id)}
               title="Expand Nested Sequence back into individual clips"
-              className="min-h-[40px] px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-xs font-semibold text-cyan-100 flex items-center gap-1 whitespace-nowrap"
+              className={`${tbAccent} px-2.5`}
             >
-              <Package className="w-3.5 h-3.5" />
+              <Package className="w-4 h-4" />
               <span>Break Apart</span>
             </button>
           )}
@@ -1255,20 +1265,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <button
               type="button"
               onClick={() => setShowTrackMenu((s) => !s)}
-              className={`min-h-[40px] px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 whitespace-nowrap ${
-                showTrackMenu
-                  ? 'bg-violet-600/30 border-violet-400 text-white'
-                  : 'bg-[#161126] border-white/10 text-[#c7bfe3] hover:text-white'
-              }`}
+              aria-pressed={showTrackMenu}
+              aria-label="Extra tracks"
+              title="Show or hide extra tracks"
+              className={`${showTrackMenu ? tbOn : tbIdle} px-2.5`}
             >
-              <Layers className="w-3.5 h-3.5 text-violet-400" />
-              <span>+Tracks</span>
+              <Layers className="w-4 h-4" />
+              <span>Tracks</span>
             </button>
           )}
         </div>
 
         {/* Right: Cut Navigation & Pinch/Button Zoom */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          {tbDivider}
           {onJumpCut && (
             <>
               <button
@@ -1276,7 +1286,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 aria-label="Jump to previous cut"
                 title="Previous Cut / Edge"
                 onClick={() => onJumpCut('prev')}
-                className="min-h-[38px] min-w-[38px] rounded-lg hover:bg-white/6 flex items-center justify-center text-[#b5add1] hover:text-white"
+                className={tbIdle}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -1285,7 +1295,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 aria-label="Jump to next cut"
                 title="Next Cut / Edge"
                 onClick={() => onJumpCut('next')}
-                className="min-h-[38px] min-w-[38px] rounded-lg hover:bg-white/6 flex items-center justify-center text-[#b5add1] hover:text-white"
+                className={tbIdle}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1296,7 +1306,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             type="button"
             aria-label="Zoom out timeline"
             onClick={() => setPxPerSec((p) => Math.max(18, p - 12))}
-            className="min-h-[38px] min-w-[38px] rounded-lg hover:bg-white/6 flex items-center justify-center text-[#9d94ba] hover:text-white"
+            className={tbIdle}
           >
             <ZoomOut className="w-4 h-4" />
           </button>
@@ -1304,16 +1314,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             type="button"
             onClick={handleFitZoom}
             title="Fit full timeline in view"
-            className="min-h-[34px] px-1.5 rounded-md hover:bg-white/6 text-[11px] font-mono-tabular text-[#b5add1] flex items-center gap-1"
+            className="min-h-[30px] px-2 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-mono-tabular text-[#c9c2e0] flex items-center gap-1 shrink-0"
           >
             <span>{Math.round((pxPerSec / 48) * 100)}%</span>
-            <Maximize2 className="w-2.5 h-2.5 opacity-70" />
+            <Maximize2 className="w-2.5 h-2.5 opacity-60" />
           </button>
           <button
             type="button"
             aria-label="Zoom in timeline"
             onClick={() => setPxPerSec((p) => Math.min(160, p + 12))}
-            className="min-h-[38px] min-w-[38px] rounded-lg hover:bg-white/6 flex items-center justify-center text-[#9d94ba] hover:text-white"
+            className={tbIdle}
           >
             <ZoomIn className="w-4 h-4" />
           </button>
@@ -1322,9 +1332,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
       {/* Expandable Extra Track Toggles (V4, FX2, T2, A3) */}
       {showTrackMenu && onToggleExtraTrack && (
-        <div className="px-3 py-2 border-b border-white/8 bg-[#120e21] flex items-center gap-2 overflow-x-auto studio-scroll">
-          <span className="text-[11px] text-[#9d94ba] font-medium shrink-0">
-            Extra Practical Tracks:
+        <div className="px-3 py-2 border-b border-white/[0.07] bg-[#0e0b18] flex items-center gap-1.5 overflow-x-auto studio-scroll">
+          <span className="text-[10px] uppercase tracking-[0.14em] text-[#7d74a0] font-semibold shrink-0 mr-1">
+            Extra tracks
           </span>
           {OPTIONAL_EXTRA_TRACKS.map((trk) => {
             const visible =
@@ -1337,10 +1347,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 key={trk}
                 type="button"
                 onClick={() => onToggleExtraTrack(trk)}
-                className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                aria-pressed={visible}
+                className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold border transition-colors whitespace-nowrap ${
                   visible
-                    ? 'bg-violet-600/35 border-violet-400 text-white'
-                    : 'bg-[#08070d] border-white/10 text-[#9d94ba] hover:text-white'
+                    ? 'bg-violet-500/15 border-violet-400/50 text-violet-100'
+                    : 'bg-transparent border-white/10 text-[#9d94ba] hover:text-white hover:border-white/20'
                 }`}
               >
                 {visible ? `✓ ${trk}` : `+ ${trk}`}{' '}
@@ -1360,7 +1371,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       {/* Multi-Track Scrollable Area */}
       <div className="flex min-w-0 max-h-[26dvh] sm:max-h-[268px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto studio-scroll">
         {/* Sticky Left Track Header Column with Lock Controls */}
-        <div className="w-16 sm:w-[70px] shrink-0 bg-[#090710]/95 border-r border-white/8 flex flex-col pt-7 pb-2 px-1 gap-1.5 sticky left-0 z-10 backdrop-blur-sm">
+        <div className="w-[60px] sm:w-[76px] shrink-0 bg-[#090710]/95 border-r border-white/[0.07] flex flex-col pt-7 pb-2 px-1 gap-1.5 sticky left-0 z-10 backdrop-blur-sm">
           {showV4 &&
             renderTrackHeaderCell(
               'V4',

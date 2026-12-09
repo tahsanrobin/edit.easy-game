@@ -2196,7 +2196,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       />
 
       {/* Studio Top Bar */}
-      <header className="h-14 shrink-0 px-2.5 sm:px-5 bg-[#0b0914] border-b border-white/10 flex items-center justify-between gap-2 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+      <header className="h-12 sm:h-14 shrink-0 px-1.5 sm:px-5 bg-[#0b0914] border-b border-white/[0.07] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
@@ -2205,10 +2205,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onSaveProjectNow({ ...project, updatedAt: Date.now() });
             onBackHome();
           }}
-          className="min-h-[40px] px-2.5 rounded-xl hover:bg-white/6 flex items-center gap-1 text-xs sm:text-sm font-medium text-[#d8d0f2] hover:text-white transition-colors shrink-0"
+          aria-label="Back to Home"
+          className="min-h-[40px] min-w-[40px] px-2 sm:px-2.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-center gap-1 text-sm font-medium text-[#c9c2e0] hover:text-white transition-colors shrink-0"
         >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Home</span>
+          <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
+          <span className="hidden sm:inline">Home</span>
         </button>
 
         <div className="min-w-0 flex-1 flex flex-col items-center justify-center">
@@ -2219,9 +2220,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onChange={(e) =>
               commitChange((prev) => ({ ...prev, title: e.target.value }), false)
             }
-            className="w-full max-w-[180px] sm:max-w-xs text-center bg-transparent hover:bg-white/5 focus:bg-[#141022] rounded-lg px-2 py-0.5 font-display text-sm sm:text-base font-semibold text-white truncate focus:outline-none focus:ring-1 focus:ring-violet-500"
+            className="w-full max-w-[200px] sm:max-w-xs text-center bg-transparent hover:bg-white/[0.04] focus:bg-[#141022] rounded-md px-2 py-1 font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate focus:outline-none focus:ring-1 focus:ring-violet-500/70"
           />
-          <span className="hidden sm:block text-[9px] font-semibold tracking-[0.2em] uppercase text-violet-300/75 select-none">
+          <span className="hidden sm:block text-[9px] font-medium tracking-[0.18em] uppercase text-[#7d74a0] select-none">
             EDIT SMART. EDIT EASY.
           </span>
         </div>
@@ -2230,12 +2231,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           <button
             type="button"
             onClick={handleManualSave}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#181329] hover:bg-[#231b3b] border border-white/10 text-xs font-semibold text-[#e9d5ff] flex items-center gap-1 transition-colors whitespace-nowrap"
+            aria-label={justSaved ? 'Saved' : 'Save project'}
+            className="min-h-[36px] min-w-[36px] px-2 sm:px-3 rounded-lg hover:bg-white/[0.06] text-xs font-semibold text-[#d8d0f2] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
           >
             {justSaved ? (
               <Check className="w-3.5 h-3.5 text-emerald-400" />
             ) : (
-              <Save className="w-3.5 h-3.5 text-violet-300" />
+              <Save className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             )}
             <span className="hidden sm:inline">{justSaved ? 'Saved' : 'Save'}</span>
           </button>
@@ -2246,9 +2248,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setIsPlaying(false);
               setIsExportOpen(true);
             }}
-            className="min-h-[38px] px-3 sm:px-4 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-[0_0_18px_rgba(139,92,246,0.45)] transition-all whitespace-nowrap"
+            className="min-h-[36px] px-3.5 sm:px-4 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 text-white text-[13px] sm:text-sm font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-3.5 h-3.5" />
             <span>Export</span>
           </button>
         </div>

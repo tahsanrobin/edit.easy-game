@@ -341,12 +341,12 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             onTogglePlay();
           }
         }}
-        className={`relative rounded-xl overflow-hidden bg-black border shadow-[0_0_44px_rgba(139,92,246,0.18)] flex items-center justify-center ${
+        className={`relative rounded-lg overflow-hidden bg-black border shadow-[0_8px_32px_rgba(0,0,0,0.5)] flex items-center justify-center ${
           isEyedropperActive
             ? 'border-emerald-400/75 cursor-crosshair ring-2 ring-emerald-400/40'
             : isTrackingPickMode
               ? 'border-violet-400/90 cursor-crosshair ring-2 ring-violet-400/50'
-              : 'border-violet-500/20 cursor-pointer'
+              : 'border-white/[0.08] cursor-pointer'
         } ${aspectContainerClass}`}
       >
         <canvas
@@ -583,7 +583,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
 
         {!isPlaying && gradeCompareMode !== 'split' && !isEyedropperActive && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
-            <div className="w-12 h-12 rounded-full bg-violet-600/85 text-white flex items-center justify-center shadow-[0_0_24px_rgba(139,92,246,0.55)]">
+            <div className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-sm ring-1 ring-white/25 text-white flex items-center justify-center">
               <Play className="w-5 h-5 ml-0.5 fill-current" />
             </div>
           </div>
@@ -595,8 +595,8 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
         {/* Left: Timecode */}
         <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-mono-tabular text-[#c7bfe3] shrink-0">
           <span className="text-white font-semibold">{formatTimecode(currentTime)}</span>
-          <span className="text-[#6f668c]">/</span>
-          <span className="text-[#8f86ad]">{formatTimecode(totalDuration)}</span>
+          <span className="text-[#5a5277]">/</span>
+          <span className="text-[#7d74a0]">{formatTimecode(totalDuration)}</span>
           {hasActiveKeyframes && (
             <span
               title="Keyframe animation active at playhead"
@@ -614,7 +614,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label="Restart from beginning"
             onClick={() => onSeek(0)}
-            className="hidden min-[400px]:flex min-h-[40px] min-w-[40px] rounded-xl items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="hidden min-[400px]:flex min-h-[40px] min-w-[40px] rounded-full items-center justify-center text-[#b9b1d6] hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -623,27 +623,27 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label="Step back 0.5 seconds"
             onClick={() => onSeek(Math.max(0, currentTime - 0.5))}
-            className="min-h-[40px] min-w-[36px] sm:min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#b9b1d6] hover:text-white hover:bg-white/[0.06] transition-colors"
           >
-            <SkipBack className="w-4 h-4" />
+            <SkipBack className="w-4 h-4 fill-current" />
           </button>
 
           <button
             type="button"
             aria-label={isPlaying ? 'Pause' : 'Play'}
             onClick={onTogglePlay}
-            className="min-h-[42px] min-w-[48px] px-3 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-[0.97] text-white flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.45)] transition-all"
+            className="h-11 w-11 rounded-full bg-white hover:bg-[#ece8fa] active:scale-[0.96] text-[#0b0914] flex items-center justify-center transition-all"
           >
-            {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 ml-0.5 fill-current" />}
+            {isPlaying ? <Pause className="w-[18px] h-[18px] fill-current" /> : <Play className="w-[18px] h-[18px] ml-0.5 fill-current" />}
           </button>
 
           <button
             type="button"
             aria-label="Step forward 0.5 seconds"
             onClick={() => onSeek(Math.min(totalDuration, currentTime + 0.5))}
-            className="min-h-[40px] min-w-[36px] sm:min-w-[40px] rounded-xl flex items-center justify-center text-[#a39bc0] hover:text-white hover:bg-white/6 transition-colors"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#b9b1d6] hover:text-white hover:bg-white/[0.06] transition-colors"
           >
-            <SkipForward className="w-4 h-4" />
+            <SkipForward className="w-4 h-4 fill-current" />
           </button>
         </div>
 
@@ -656,7 +656,8 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
               const next = order[(order.indexOf(aspectRatio) + 1) % order.length];
               onChangeAspectRatio(next);
             }}
-            className="min-h-[36px] px-2.5 rounded-lg bg-[#141022] border border-white/10 hover:border-violet-500/50 text-xs font-mono-tabular text-[#d8d0f2] transition-colors whitespace-nowrap"
+            aria-label={`Canvas ratio ${aspectRatio}, tap to change`}
+            className="min-h-[32px] px-2.5 rounded-md bg-white/[0.05] hover:bg-white/[0.09] text-[11px] font-mono-tabular font-medium text-[#d8d0f2] transition-colors whitespace-nowrap"
           >
             {aspectRatio}
           </button>
@@ -665,7 +666,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             type="button"
             aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
             onClick={onToggleMute}
-            className="min-h-[36px] min-w-[36px] rounded-lg bg-[#141022] border border-white/10 hover:border-violet-500/50 flex items-center justify-center text-[#c7bfe3] transition-colors"
+            className="min-h-[36px] min-w-[36px] rounded-md hover:bg-white/[0.07] flex items-center justify-center text-[#c7bfe3] transition-colors"
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
