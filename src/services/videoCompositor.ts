@@ -5,7 +5,6 @@ import type {
   ClipMaskSettings,
   ColorGradingSettings,
   FilterPresetId,
-  KeyframeEasing,
   MotionTrackData,
   ProceduralSceneId,
   StickerOverlay,
@@ -36,6 +35,8 @@ import {
   hasActiveMask,
 } from './compositingEngine';
 import { resolveAttachedOverlayPosition } from './motionTrackingEngine';
+import { applyKeyframeEasing } from './keyframeEasing';
+import { evaluateTextAnimation } from './textAnimation';
 import {
   computeTrackSpansLocal,
   getClipDurationSafe as sharedGetClipDuration,
@@ -117,20 +118,6 @@ function getHalftoneOverlayCanvas(width: number, height: number): HTMLCanvasElem
   return canvas;
 }
 
-function applyKeyframeEasing(rawT: number, easing: KeyframeEasing = 'ease_out'): number {
-  const t = Math.max(0, Math.min(1, rawT));
-  switch (easing) {
-    case 'linear':
-      return t;
-    case 'ease_in':
-      return t * t;
-    case 'ease_in_out':
-      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    case 'ease_out':
-    default:
-      return 1 - (1 - t) * (1 - t);
-  }
-}
 
 export interface EvaluatedKeyframeState {
   positionX: number;
@@ -1446,7 +1433,14 @@ function wrapTextLines(
   return lines.length > 0 ? lines : [text];
 }
 
-function drawTextOverlay(
+/** Looping glow (glow_pulse) for text styles other than Neon: a pulsing halo in the text's colour. */
+function applyTextGlow(ctx: CanvasRenderingContext2D, color: string, blur: number) {
+  ctx.shadowColor = color;
+  ctx.shadowBlur = Math.max(0, blur);
+}
+
+/** Exported for tests; the app calls it through renderTimelineFrame. */
+export function drawTextOverlay(
   ctx: CanvasRenderingContext2D,
   overlay: TextOverlay,
   currentTime: number,
@@ -1456,8 +1450,6 @@ function drawTextOverlay(
   allClipSpans: ClipTimelineSpan[] = []
 ) {
   if (!overlay.text.trim()) return;
-  const elapsed = Math.max(0, currentTime - overlay.startTime);
-  const remaining = Math.max(0, overlay.startTime + overlay.duration - currentTime);
   const scaleFactor = width / 720;
   const pxSize = Math.round(overlay.fontSize * Math.max(0.75, scaleFactor));
 
@@ -1478,38 +1470,25 @@ function drawTextOverlay(
   );
 
   let y = height * (resolvedPos.yPercent / 100);
-  const x = width * (resolvedPos.xPercent / 100);
+  let x = width * (resolvedPos.xPercent / 100);
 
-  const animation = overlay.animation ?? 'none';
-  let alpha = 1;
-  let animScale = 1;
-  let yOffset = 0;
-  let visibleText = overlay.text;
+  // Entrance, exit, looping glow and keyframes (textAnimation.ts). Without the Phase 2 fields
+  // this gives exactly the values the original fade / pop / slide_up / typewriter code did.
+  const anim = evaluateTextAnimation(overlay, currentTime);
+  const alpha = anim.alpha;
+  const animScale = anim.scale;
+  const visibleText = anim.visibleChars === null ? overlay.text : overlay.text.slice(0, anim.visibleChars);
+  const glowBlur = anim.glowBlurRef === null ? null : anim.glowBlurRef * scaleFactor;
 
-  if (animation === 'fade') {
-    const fadeWin = Math.min(0.4, overlay.duration * 0.3);
-    if (elapsed < fadeWin) alpha = elapsed / Math.max(0.05, fadeWin);
-    else if (remaining < fadeWin) alpha = remaining / Math.max(0.05, fadeWin);
-  } else if (animation === 'pop') {
-    const t = Math.min(1, elapsed / 0.25);
-    animScale = t < 0.7 ? 0.6 + (t / 0.7) * 0.52 : 1.12 - ((t - 0.7) / 0.3) * 0.12;
-  } else if (animation === 'slide_up') {
-    const t = Math.min(1, elapsed / 0.32);
-    const easeOut = 1 - Math.pow(1 - t, 3);
-    yOffset = (1 - easeOut) * 36 * scaleFactor;
-    alpha = easeOut;
-  } else if (animation === 'typewriter') {
-    const revealDur = Math.max(0.3, Math.min(overlay.duration * 0.7, overlay.text.length * 0.06));
-    const ratio = Math.min(1, elapsed / revealDur);
-    const charCount = Math.max(1, Math.ceil(overlay.text.length * ratio));
-    visibleText = overlay.text.slice(0, charCount);
-  }
-
-  y += yOffset;
+  if (anim.offsetRefY !== 0) y += anim.offsetRefY * scaleFactor;
+  if (anim.offsetRefX !== 0) x += anim.offsetRefX * scaleFactor;
+  if (anim.offsetPctX !== 0) x += (anim.offsetPctX / 100) * width;
+  if (anim.offsetPctY !== 0) y += (anim.offsetPctY / 100) * height;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.translate(x, y);
+  if (anim.rotationDeg !== 0) ctx.rotate((anim.rotationDeg * Math.PI) / 180);
   ctx.scale(animScale, animScale);
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
@@ -1525,13 +1504,14 @@ function drawTextOverlay(
     ctx.lineWidth = Math.max(4, pxSize * 0.16);
     ctx.strokeStyle = '#08070d';
     ctx.fillStyle = overlay.color;
+    if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     lines.forEach((line, idx) => {
       const ly = startY + idx * lineH;
       ctx.strokeText(line, 0, ly);
       ctx.fillText(line, 0, ly);
     });
   } else if (overlay.stylePreset === 'neon') {
-    const pulseBlur = animation === 'glow_pulse' ? 16 + Math.sin(elapsed * 8) * 14 : 22;
+    const pulseBlur = glowBlur !== null ? glowBlur / scaleFactor : 22;
     ctx.font = `700 ${pxSize}px "Outfit", sans-serif`;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
     const lineH = pxSize * 1.18;
@@ -1564,6 +1544,7 @@ function drawTextOverlay(
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = overlay.color;
+    if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     const startY = -((lines.length - 1) * lineH) / 2;
     lines.forEach((line, idx) => {
       ctx.fillText(line, 0, startY + idx * lineH);
@@ -1582,6 +1563,7 @@ function drawTextOverlay(
     ctx.roundRect(boxX, -boxH / 2, boxW, boxH, 6 * scaleFactor);
     ctx.fill();
     ctx.fillStyle = overlay.color;
+    if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     const startY = -((lines.length - 1) * lineH) / 2;
     lines.forEach((line, idx) => {
       ctx.fillText(line, 0, startY + idx * lineH);
