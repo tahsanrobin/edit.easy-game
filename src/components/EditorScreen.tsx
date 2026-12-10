@@ -103,6 +103,7 @@ import {
   type TrackingSessionController,
 } from '../services/motionTrackingEngine';
 import { applyTransitionToAllV1Cuts } from '../services/transitionEngine';
+import { buildFreezeFrame, FREEZE_DURATION } from '../services/clipEditTools';
 import { VideoPreview, type GradeCompareMode } from './editor/VideoPreview';
 import { TimelinePanel } from './editor/TimelinePanel';
 import { ToolInspector } from './editor/ToolInspector';
@@ -1241,6 +1242,42 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     });
     setSelectedItem({ kind: 'video', id: secondHalfId });
     showToast('Clip split at playhead');
+  };
+
+  const handleFreezeFrameAtPlayhead = () => {
+    const activeSpan = findActiveSpanForClip(selectedClip);
+    if (!activeSpan) {
+      showToast('Move playhead over a clip to freeze a frame');
+      return;
+    }
+    if (!guardTrackUnlocked(activeSpan.clip.track ?? 'V1')) return;
+    const ts = Date.now();
+    const plan = buildFreezeFrame(activeSpan.clip, currentTime - activeSpan.start, ts);
+    if (!plan.ok) {
+      showToast(plan.reason);
+      return;
+    }
+    if (plan.secondHalfId && activeMotionTrack?.clipId === activeSpan.clip.id && isTrackingRunning) {
+      trackingSessionRef.current?.cancel();
+    }
+    commitChange((prev) => {
+      const idx = prev.videoClips.findIndex((c) => c.id === activeSpan.clip.id);
+      if (idx === -1) return prev;
+      const nextClips = [...prev.videoClips];
+      nextClips.splice(idx, 1, ...plan.clips);
+      const next = { ...prev, videoClips: nextClips };
+      if (!plan.secondHalfId || plan.splitOffset === undefined) return next;
+      return splitClipMotionTracks({
+        project: next,
+        sourceClipId: activeSpan.clip.id,
+        secondHalfClipId: plan.secondHalfId,
+        splitOffsetClipLocal: plan.splitOffset,
+        splitTimelineTime: currentTime,
+        ts,
+      });
+    });
+    setSelectedItem({ kind: 'video', id: plan.freezeClipId });
+    showToast(`Added a ${FREEZE_DURATION}s freeze frame`);
   };
 
   const handleApplyFilterToAll = (filter: FilterPresetId, intensity: number) => {
@@ -2551,6 +2588,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setCurrentTime(t);
             }}
             onUpdateClip={handleUpdateClip}
+            onFreezeFrameAtPlayhead={handleFreezeFrameAtPlayhead}
             onUpsertKeyframe={handleUpsertKeyframe}
             onDeleteKeyframe={handleDeleteKeyframe}
             onClearKeyframes={handleClearKeyframes}

@@ -21,6 +21,7 @@
  */
 import type { AudioClip, VideoClip, VideoTrackId } from '../../types/editor';
 import { BUILTIN_AUDIO_TRACKS } from '../../data/presets';
+import { clipHasOwnSound } from '../clipEditTools';
 import {
   computeAudioDuckingMultiplier,
   computeAudioFadeMultiplier,
@@ -178,7 +179,8 @@ export async function prepareMix(input: OfflineMixInput): Promise<{
     for (const span of computeClipSpans(input.videoClips, track)) {
       checkAbort(input.signal);
       const clip = span.clip;
-      if (clip.sourceType !== 'video' || !clip.srcUrl || clip.volume <= 0) continue;
+      // Freeze frames are still pictures: they never add sound.
+      if (!clipHasOwnSound(clip) || !clip.srcUrl) continue;
       const buf = await getDecoded(clip.srcUrl);
       if (!buf) continue; // video without an audio track, or audio the browser can't decode
       const timelineSec = span.end - span.start;

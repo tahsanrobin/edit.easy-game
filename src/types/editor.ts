@@ -212,6 +212,17 @@ export interface ClipKeyframe {
   maskOpacity?: number;
 }
 
+/** Quarter-turn rotation applied to a clip's picture (clockwise). */
+export type ClipRotation = 0 | 90 | 180 | 270;
+
+/** Edge crop as fractions of the frame (0 = no crop). Cropped edges are left empty. */
+export interface ClipCrop {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export interface VideoClip {
   id: string;
   name: string;
@@ -248,6 +259,19 @@ export interface VideoClip {
   animeFx: AnimeEffectSettings;
   keyframes?: ClipKeyframe[];
   motionTrackAttachment?: MotionTrackAttachment;
+  /** Edit tools: mirror left-right. */
+  mirror?: boolean;
+  /** Edit tools: flip upside down. */
+  flipVertical?: boolean;
+  /** Edit tools: clockwise quarter turns (default 0). */
+  rotation?: ClipRotation;
+  /** Edit tools: edge crop (default none). */
+  crop?: ClipCrop;
+  /**
+   * Freeze frame: when set, the clip shows this media second as a still picture for its
+   * whole length (trimStart..trimEnd only sets the length) and is silent.
+   */
+  freezeAt?: number;
 }
 
 export type MotionTrackAlgorithm = 'ncc' | 'sad';
