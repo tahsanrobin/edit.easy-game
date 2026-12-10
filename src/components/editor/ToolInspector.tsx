@@ -67,6 +67,7 @@ import {
   VFX_CATALOG,
 } from '../../data/presets';
 import { audioEngine } from '../../services/audioEngine';
+import { ClipEditTools } from './ClipEditTools';
 import {
   computeBuiltinTrackWaveformPeaks,
   getAudioEffectiveDuration,
@@ -129,6 +130,7 @@ interface ToolInspectorProps {
   onDuplicateClip: (clipId: string) => void;
   onMoveClip: (clipId: string, dir: -1 | 1) => void;
   onSplitAtPlayhead: () => void;
+  onFreezeFrameAtPlayhead: () => void;
   onTrimClipAtPlayhead: (edge: 'left' | 'right') => void;
   onApplyFilterToAll: (filter: FilterPresetId, intensity: number) => void;
   onApplyColorGradeToAll: (grade: ColorGradingSettings) => void;
@@ -255,6 +257,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   onDuplicateClip,
   onMoveClip,
   onSplitAtPlayhead,
+  onFreezeFrameAtPlayhead,
   onTrimClipAtPlayhead,
   onApplyFilterToAll,
   onApplyColorGradeToAll,
@@ -412,7 +415,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
       <div
         role="tablist"
         aria-label="Editing tools"
-        className="border-b border-white/[0.07] bg-[#0b0914] px-1.5 flex items-stretch gap-0.5 overflow-x-auto studio-scroll shrink-0"
+        className="border-b border-white/[0.07] bg-[#0b0914] px-1.5 hidden lg:flex items-stretch gap-0.5 overflow-x-auto studio-scroll shrink-0"
       >
         {TOOL_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -761,6 +764,13 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     <span>Trim Right</span>
                   </button>
                 </div>
+
+                {/* Edit tools: Mirror, Flip, Rotate, Crop, Freeze */}
+                <ClipEditTools
+                  clip={selectedClip}
+                  onUpdateClip={onUpdateClip}
+                  onFreezeFrame={onFreezeFrameAtPlayhead}
+                />
 
                 {/* Clip Ordering, Duplicate & Replace */}
                 <div className="grid grid-cols-4 gap-2">

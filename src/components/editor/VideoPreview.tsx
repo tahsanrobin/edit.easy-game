@@ -219,10 +219,10 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
 
   const aspectContainerClass =
     aspectRatio === '9:16'
-      ? 'aspect-[9/16] h-[26dvh] sm:h-auto max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]'
+      ? 'aspect-[9/16] h-[36dvh] max-h-[36dvh] lg:h-auto lg:max-h-[42vh]'
       : aspectRatio === '1:1'
-        ? 'aspect-square h-[26dvh] sm:h-auto max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]'
-        : 'aspect-video w-full max-w-2xl max-h-[26dvh] sm:max-h-[40vh] lg:max-h-[42vh]';
+        ? 'aspect-square h-[32dvh] max-h-[32dvh] lg:h-auto lg:max-h-[42vh]'
+        : 'aspect-video w-full max-w-2xl max-h-[30dvh] lg:max-h-[42vh]';
 
   const hasActiveKeyframes = React.useMemo(() => {
     const allSpans = [
@@ -305,7 +305,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   const splitPct = Math.round(Math.min(0.92, Math.max(0.08, gradeCompareSplit)) * 100);
 
   return (
-    <div className="shrink-0 flex flex-col items-center justify-center bg-[#06050b] border-b border-white/10 px-3 pt-2 sm:pt-3 pb-2 sm:pb-2.5 select-none">
+    <div className="shrink-0 flex flex-col items-center justify-center bg-[#08070d] lg:bg-[#06050b] lg:border-b border-white/10 px-3 pt-1 sm:pt-3 pb-1.5 sm:pb-2.5 select-none">
       {/* Canvas Stage */}
       <div
         ref={stageRef}

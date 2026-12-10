@@ -19,6 +19,7 @@
  */
 import type { AudioClip, VideoClip } from '../../types/editor';
 import { isAudioClipAudible } from '../audioWaveform';
+import { clipHasOwnSound } from '../clipEditTools';
 import {
   AUDIO_CHANNELS,
   AUDIO_SAMPLE_RATE,
@@ -55,7 +56,7 @@ import type { MediaCache } from '../videoCompositor';
 /** Soundtrack is mixed and encoded in blocks of this length, kept ahead of the video. */
 export const AUDIO_BLOCK_SEC = 10;
 /** Resolutions with approved bitrates. Anything else stays on the old engine. */
-export const PRECISE_EXPORT_RESOLUTIONS: readonly ExportResolution[] = ['720p', '1080p'];
+export const PRECISE_EXPORT_RESOLUTIONS: readonly ExportResolution[] = ['480p', '720p', '1080p'];
 
 export function isPreciseExportResolution(quality: string): quality is ExportResolution {
   return (PRECISE_EXPORT_RESOLUTIONS as readonly string[]).includes(quality);
@@ -69,7 +70,7 @@ export function timelineHasAudio(audioClips: AudioClip[], videoClips: VideoClip[
       (c.volume ?? 100) > 0 &&
       ((c.sourceType === 'file' && Boolean(c.srcUrl)) || (c.sourceType === 'builtin' && Boolean(c.builtinTrackId)))
   );
-  const video = videoClips.some((c) => c.sourceType === 'video' && Boolean(c.srcUrl) && (c.volume ?? 100) > 0);
+  const video = videoClips.some(clipHasOwnSound);
   return audio || video;
 }
 

@@ -25,11 +25,12 @@ const p = (over: Partial<PipelineProgress>): PipelineProgress => ({
   ...over,
 });
 
-test('engine choice: 720p/1080p use the new engine when enabled; 480p and the off switch use the old one', () => {
+test('engine choice: 480p/720p/1080p use the new engine when enabled; the off switch uses the old one', () => {
   assert.equal(PRECISE_EXPORT_ENABLED, true, 'on for this branch');
   assert.equal(chooseExportEngine('720p'), 'precise');
   assert.equal(chooseExportEngine('1080p'), 'precise');
-  assert.equal(chooseExportEngine('480p'), 'legacy');
+  assert.equal(chooseExportEngine('480p'), 'precise');
+  assert.equal(chooseExportEngine('480p', false), 'legacy');
   assert.equal(chooseExportEngine('720p', false), 'legacy');
   assert.equal(chooseExportEngine('1080p', false), 'legacy');
 });

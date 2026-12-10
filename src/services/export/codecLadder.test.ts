@@ -23,6 +23,20 @@ test('approved bitrates, scaled by quality', () => {
   assert.equal(videoBitrateFor('1080p', 60, 'high'), 18_000_000);
 });
 
+test('480p (Stage 1): bitrates and a valid H.264 level for 480x854', async () => {
+  assert.equal(videoBitrateFor('480p', 30), 2_500_000);
+  assert.equal(videoBitrateFor('480p', 60), 3_800_000);
+  assert.equal(videoBitrateFor('480p', 30, 'data_saver'), 1_500_000);
+  const r = await chooseExportPlan({ resolution: '480p', fps: 30, width: 480, height: 854, hasAudio: true }, probe({}));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.plan.container, 'mp4');
+  assert.equal(r.plan.video.codec, 'avc1.64001F');
+  assert.equal(r.plan.video.width, 480);
+  assert.equal(r.plan.video.height, 854);
+  assert.equal(r.plan.description, 'MP4 · H.264 High + AAC · 480×854 · 30 fps');
+});
+
 test('everything supported: MP4, H.264 High level 4.2, AAC, exact size and fps', async () => {
   const r = await chooseExportPlan(p1080, probe({}));
   assert.ok(r.ok);

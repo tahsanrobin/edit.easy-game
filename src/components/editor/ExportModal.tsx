@@ -53,6 +53,8 @@ import {
   saveWithArtifactDownloads,
   type ArtifactDownloadsApi,
 } from '../../services/export/downloadDelivery';
+import { Capacitor } from '@capacitor/core';
+import { saveFileNatively } from '../../services/export/nativeSave';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -521,6 +523,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const downloadFileRef = useRef<Blob | null>(null);
   const artifactDownloadsRef = useRef<ArtifactDownloadsApi | null>(null);
   const deliveryEnv = useMemo(() => detectDeliveryEnvironment(typeof window === 'undefined' ? null : window), []);
+  // Inside the Android app (Capacitor) <a download> does nothing, so the file is written to the
+  // app's cache and handed to Android's share sheet instead (see nativeSave.ts).
+  const isNativeApp = useMemo(() => Capacitor.isNativePlatform(), []);
+  const [nativeSaving, setNativeSaving] = useState(false);
 
   const cancelRef = useRef(false);
   const exportSessionIdRef = useRef(0);
@@ -826,7 +832,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     downloadFileRef.current = null;
     setDownloadNote(null);
 
-    // Frame-accurate engine first (720p/1080p). It hands over to the old engine below only when
+    // Frame-accurate engine first (480p/720p/1080p). It hands over to the old engine below only when
     // this browser or device cannot do frame-by-frame export for this setting.
     let engineNote: string | null = null;
     if (chooseExportEngine(quality) === 'precise') {
@@ -1389,6 +1395,41 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 href={downloadUrl}
                 download={`${safeSlug}_${quality}.${fileExt}`}
                 onClick={(e) => {
+                  if (isNativeApp) {
+                    e.preventDefault();
+                    const file = downloadFileRef.current;
+                    if (!file) {
+                      setDownloadNote('The exported file is no longer available. Please export again.');
+                      return;
+                    }
+                    if (nativeSaving) return;
+                    setNativeSaving(true);
+                    setDownloadNote('Preparing the video for saving…');
+                    void (async () => {
+                      try {
+                        const [{ Filesystem, Directory }, { Share }] = await Promise.all([
+                          import('@capacitor/filesystem'),
+                          import('@capacitor/share'),
+                        ]);
+                        const fsApi = {
+                          writeFile: (o: { path: string; data: string; recursive?: boolean }) =>
+                            Filesystem.writeFile({ path: o.path, data: o.data, directory: Directory.Cache, recursive: o.recursive }),
+                          appendFile: (o: { path: string; data: string }) =>
+                            Filesystem.appendFile({ path: o.path, data: o.data, directory: Directory.Cache }),
+                          deleteFile: (o: { path: string }) => Filesystem.deleteFile({ path: o.path, directory: Directory.Cache }),
+                        };
+                        const out = await saveFileNatively(file, `${safeSlug}_${quality}.${fileExt}`, fsApi, Share, undefined, (p) =>
+                          setDownloadNote(`Preparing the video for saving… ${Math.round(p * 100)}%`)
+                        );
+                        setDownloadNote(out.message);
+                      } catch {
+                        setDownloadNote('The video could not be saved on this phone. Please try again.');
+                      } finally {
+                        setNativeSaving(false);
+                      }
+                    })();
+                    return;
+                  }
                   // Normal browsers: the link downloads by itself (unchanged).
                   if (deliveryEnv !== 'claude-artifact') return;
                   e.preventDefault();
@@ -1411,7 +1452,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 className="flex-1 min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(139,92,246,0.4)]"
               >
                 <Download className="w-4 h-4" />
-                <span>Download (.{fileExt})</span>
+                <span>{isNativeApp ? `Save / Share (.${fileExt})` : `Download (.${fileExt})`}</span>
               </a>
               <button
                 type="button"

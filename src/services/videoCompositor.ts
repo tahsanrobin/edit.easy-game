@@ -36,6 +36,7 @@ import {
 } from './compositingEngine';
 import { resolveAttachedOverlayPosition } from './motionTrackingEngine';
 import { applyKeyframeEasing } from './keyframeEasing';
+import { getClipEditState, getClipMediaTime, hasCrop, isFreezeFrame } from './clipEditTools';
 import { evaluateTextAnimation } from './textAnimation';
 import {
   computeTrackSpansLocal,
@@ -563,7 +564,7 @@ export async function warmInitialVideoFrames(
     const isStartRelevant = (clip.track ?? 'V1') === 'V1' || (clip.startTime ?? 0) <= 0.5;
     if (!isStartRelevant) continue;
     const video = getOrCreateVideoElement(clip.srcUrl, cache);
-    initialVideos.push({ video, targetTime: clip.trimStart });
+    initialVideos.push({ video, targetTime: getClipMediaTime(clip, 0) });
     if (initialVideos.length >= cacheLimit) break;
   }
 
@@ -773,6 +774,48 @@ function drawCoverImage(
   const dx = (dstW - drawW) / 2 + panX;
   const dy = (dstH - drawH) / 2 + panY;
   ctx.drawImage(source, dx, dy, drawW, drawH);
+}
+
+/**
+ * Edit tools (Mirror / Flip / Rotate / Crop): set up `ctx` so media drawn into a
+ * `w` x `h` box lands correctly in the `width` x `height` frame. Rotating by a
+ * quarter turn swaps the box so the picture still fills the frame. Cropped edges
+ * are clipped away (empty). Returns null when the clip has no edits (nothing changed).
+ * The caller must call ctx.restore() when it gets a non-null result.
+ */
+function beginClipEditTransform(
+  ctx: CanvasRenderingContext2D,
+  clip: VideoClip,
+  width: number,
+  height: number
+): { w: number; h: number } | null {
+  const edit = getClipEditState(clip);
+  const cropped = hasCrop(edit.crop);
+  if (!edit.mirror && !edit.flipVertical && edit.rotation === 0 && !cropped) return null;
+  ctx.save();
+  if (cropped) {
+    const { left, right, top, bottom } = edit.crop;
+    ctx.beginPath();
+    ctx.rect(
+      left * width,
+      top * height,
+      Math.max(1, width * (1 - left - right)),
+      Math.max(1, height * (1 - top - bottom))
+    );
+    ctx.clip();
+  }
+  ctx.translate(width / 2, height / 2);
+  if (edit.mirror || edit.flipVertical) {
+    ctx.scale(edit.mirror ? -1 : 1, edit.flipVertical ? -1 : 1);
+  }
+  if (edit.rotation !== 0) {
+    ctx.rotate((edit.rotation * Math.PI) / 180);
+  }
+  const quarter = edit.rotation === 90 || edit.rotation === 270;
+  const w = quarter ? height : width;
+  const h = quarter ? width : height;
+  ctx.translate(-w / 2, -h / 2);
+  return { w, h };
 }
 
 function getSceneImageSrc(sceneId?: ProceduralSceneId): string {
@@ -1644,10 +1687,13 @@ function drawClipContent(
     drawTargetCtx.filter = combinedFilter;
   }
 
-  const mediaTime = Math.min(
-    clip.trimEnd,
-    Math.max(clip.trimStart, clip.trimStart + clipLocalTime * clip.speed)
-  );
+  const mediaTime = getClipMediaTime(clip, clipLocalTime);
+  const frozen = isFreezeFrame(clip);
+
+  // Edit tools: draw the media through the clip's Mirror / Flip / Rotate / Crop.
+  const editBox = beginClipEditTransform(drawTargetCtx, clip, width, height);
+  const mw = editBox ? editBox.w : width;
+  const mh = editBox ? editBox.h : height;
 
   const exportFrame =
     activeFrameSource && clip.sourceType === 'video' && clip.srcUrl
@@ -1657,11 +1703,11 @@ function drawClipContent(
   if (activeFrameSource && clip.sourceType === 'video' && clip.srcUrl) {
     // Frame-accurate export: exact decoded frame, no live <video> element involved.
     if (exportFrame) {
-      drawCoverImage(drawTargetCtx, exportFrame.image, exportFrame.width, exportFrame.height, width, height);
+      drawCoverImage(drawTargetCtx, exportFrame.image, exportFrame.width, exportFrame.height, mw, mh);
     } else {
       const thumb = clip.thumbnailUrl ? getOrLoadImage(clip.thumbnailUrl, cache) : null;
       if (thumb) {
-        drawCoverImage(drawTargetCtx, thumb, thumb.naturalWidth, thumb.naturalHeight, width, height);
+        drawCoverImage(drawTargetCtx, thumb, thumb.naturalWidth, thumb.naturalHeight, mw, mh);
       }
     }
   } else if (clip.sourceType === 'video' && clip.srcUrl) {
@@ -1676,12 +1722,12 @@ function drawClipContent(
       } catch {
         // Fallback if WebView limits playbackRate range
       }
-      video.muted = isMuted || clip.volume <= 0;
+      video.muted = isMuted || clip.volume <= 0 || frozen;
       video.volume = Math.min(1, Math.max(0, clip.volume / 100));
-      if (!isMuted && clip.volume > 0) {
+      if (!isMuted && clip.volume > 0 && !frozen) {
         audioEngine.attachVideoElement(video);
       }
-      if (isPlaying) {
+      if (isPlaying && !frozen) {
         const needsResync =
           !video.seeking &&
           (Math.abs(video.currentTime - mediaTime) > 0.18 ||
@@ -1706,13 +1752,13 @@ function drawClipContent(
           }
         }
       }
-      drawCoverImage(drawTargetCtx, video, video.videoWidth, video.videoHeight, width, height);
+      drawCoverImage(drawTargetCtx, video, video.videoWidth, video.videoHeight, mw, mh);
     } else {
       const thumb = clip.thumbnailUrl ? getOrLoadImage(clip.thumbnailUrl, cache) : null;
       if (thumb) {
-        drawCoverImage(drawTargetCtx, thumb, thumb.naturalWidth, thumb.naturalHeight, width, height);
+        drawCoverImage(drawTargetCtx, thumb, thumb.naturalWidth, thumb.naturalHeight, mw, mh);
       } else {
-        drawProceduralScene(drawTargetCtx, 'cyber_clutch', clipLocalTime, width, height, cache);
+        drawProceduralScene(drawTargetCtx, 'cyber_clutch', clipLocalTime, mw, mh, cache);
       }
     }
   } else if (clip.sourceType === 'image' && clip.srcUrl) {
@@ -1720,16 +1766,17 @@ function drawClipContent(
       getOrLoadImage(clip.srcUrl, cache) ??
       (clip.thumbnailUrl ? getOrLoadImage(clip.thumbnailUrl, cache) : null);
     if (img) {
-      const zoom = kf.hasKeyframes
+      const zoom = kf.hasKeyframes || frozen
         ? 1
         : 1 + (clipLocalTime / Math.max(1, getClipDuration(clip))) * 0.06;
-      drawCoverImage(drawTargetCtx, img, img.naturalWidth, img.naturalHeight, width, height, zoom);
+      drawCoverImage(drawTargetCtx, img, img.naturalWidth, img.naturalHeight, mw, mh, zoom);
     } else {
-      drawProceduralScene(drawTargetCtx, 'amv_neon', clipLocalTime, width, height, cache);
+      drawProceduralScene(drawTargetCtx, 'amv_neon', clipLocalTime, mw, mh, cache);
     }
   } else {
-    drawProceduralScene(drawTargetCtx, clip.proceduralSceneId, mediaTime, width, height, cache);
+    drawProceduralScene(drawTargetCtx, clip.proceduralSceneId, mediaTime, mw, mh, cache);
   }
+  if (editBox) drawTargetCtx.restore();
 
   if (!bypassColorGrade && clip.filter === 'retro_vhs' && clip.filterIntensity > 10) {
     if ('filter' in drawTargetCtx) drawTargetCtx.filter = 'none';
@@ -1783,7 +1830,8 @@ function drawClipContent(
     }
   }
 
-  drawAnimeEffects(ctx, clip.animeFx, clipLocalTime, width, height);
+  // Freeze frames hold their effects still too, so the whole picture stops.
+  drawAnimeEffects(ctx, clip.animeFx, frozen ? 0 : clipLocalTime, width, height);
   ctx.restore();
 }
 
@@ -2920,9 +2968,11 @@ function renderTimelineFrameImpl(
 }
 
 export function formatTimecode(seconds: number): string {
-  const clamped = Math.max(0, seconds);
-  const mins = Math.floor(clamped / 60);
-  const secs = Math.floor(clamped % 60);
-  const tenths = Math.floor((clamped % 1) * 10);
+  // Work in whole tenths. The small epsilon stops binary float error (11.7 is stored as
+  // 11.6999…) from showing one tenth too little, without rounding real values like 11.66 up.
+  const totalTenths = Math.floor(Math.max(0, seconds) * 10 + 1e-6);
+  const mins = Math.floor(totalTenths / 600);
+  const secs = Math.floor((totalTenths % 600) / 10);
+  const tenths = totalTenths % 10;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
