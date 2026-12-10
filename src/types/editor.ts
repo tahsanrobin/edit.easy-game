@@ -336,6 +336,44 @@ export type TextAnimationType =
   | 'typewriter'
   | 'glow_pulse';
 
+/** Entrance/exit motions for text (Phase 2). An exit plays its entrance in reverse. */
+export type TextMotionType =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'zoom'
+  | 'slide_up'
+  | 'slide_down'
+  | 'slide_left'
+  | 'slide_right'
+  | 'rotate'
+  | 'bounce'
+  | 'typewriter';
+
+export interface TextAnimationPhase {
+  type: TextMotionType;
+  /** Seconds; defaults per type when omitted. */
+  duration?: number;
+}
+
+/** Effects that run for the whole time the text is on screen. */
+export type TextLoopAnimationType = 'none' | 'glow_pulse';
+
+/**
+ * Transform keyframe for text. Same value ranges and easing as ClipKeyframe so the
+ * same editors and interpolation rules apply.
+ */
+export interface TextKeyframe {
+  id: string;
+  time: number; // seconds relative to the text's start (0 .. duration)
+  positionX: number; // -100 to 100 (% of frame width, added to the text's position)
+  positionY: number; // -100 to 100 (% of frame height)
+  scale: number; // 20 to 250 (%)
+  rotation: number; // -180 to 180 (deg)
+  opacity: number; // 0 to 100 (%)
+  easing?: KeyframeEasing;
+}
+
 export interface TextOverlay {
   id: string;
   text: string;
@@ -350,7 +388,14 @@ export interface TextOverlay {
   yPercent?: number; // optional fine vertical % (10 - 90)
   xPercent?: number; // optional fine horizontal % (5 - 95)
   textAlign?: 'left' | 'center' | 'right';
+  /** Original single animation setting. Still honoured when the fields below are not set. */
   animation?: TextAnimationType;
+  /** Phase 2 (optional): entrance, exit and looping effect; each overrides `animation` for its part. */
+  animationIn?: TextAnimationPhase;
+  animationOut?: TextAnimationPhase;
+  loopAnimation?: TextLoopAnimationType;
+  /** Phase 2 (optional): custom motion keyframes. */
+  keyframes?: TextKeyframe[];
   motionTrackAttachment?: MotionTrackAttachment;
 }
 
