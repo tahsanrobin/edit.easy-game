@@ -68,6 +68,8 @@ import {
 } from '../../services/timelineEngine';
 
 interface TimelinePanelProps {
+  /** Tap on an empty lane ("+ Add text" etc.). */
+  onEmptyLaneTap?: (kind: 'video' | 'vfx' | 'text' | 'audio') => void;
   clips: VideoClip[];
   vfxLayers?: VfxLayer[];
   textOverlays: TextOverlay[];
@@ -119,6 +121,7 @@ interface TimelinePanelProps {
 
 export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   clips,
+  onEmptyLaneTap,
   vfxLayers = [],
   textOverlays,
   audioClips,
@@ -586,6 +589,34 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       />
     ) : null;
 
+  const renderEmptyLane = (
+    trackId: string,
+    locked: boolean,
+    hint: string,
+    kind: 'video' | 'vfx' | 'text' | 'audio'
+  ) => {
+    if (locked || !onEmptyLaneTap) {
+      return (
+        <div className="h-full px-3 flex items-center gap-1.5 text-[10px] text-[#60577c]">
+          <span>{locked ? `${trackId} locked` : hint}</span>
+        </div>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onEmptyLaneTap(kind);
+        }}
+        className="sticky left-0 h-full px-3 flex items-center gap-1.5 text-[11px] font-medium text-[#a79fc4] hover:text-white transition-colors"
+      >
+        <span aria-hidden="true" className="text-sm leading-none">+</span>
+        <span>{hint}</span>
+      </button>
+    );
+  };
+
   const renderVideoTrackRow = (
     trackId: VideoTrackId,
     spans: ReturnType<typeof computeClipSpans>,
@@ -603,9 +634,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       >
         {renderLockedRowVeil(locked)}
         {spans.length === 0 ? (
-          <div className="h-full px-3 flex items-center text-[10px] text-[#60577c]">
-            <span>{locked ? `${trackId} locked` : emptyHint}</span>
-          </div>
+          trackId === 'V1' ? (
+            renderEmptyLane(trackId, locked, emptyHint, 'video')
+          ) : (
+            <div className="h-full px-3 flex items-center text-[10px] text-[#60577c]">
+              <span>{locked ? `${trackId} locked` : emptyHint}</span>
+            </div>
+          )
         ) : (
           spans.map((span) => {
             const refObj: TimelineItemRef = { kind: 'video', id: span.clip.id };
@@ -845,9 +880,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       >
         {renderLockedRowVeil(locked)}
         {list.length === 0 ? (
-          <div className="h-full px-3 flex items-center gap-1.5 text-[10px] text-[#60577c]">
-            <span>{locked ? `${trackId} locked` : emptyHint}</span>
-          </div>
+          renderEmptyLane(trackId, locked, emptyHint, 'vfx')
         ) : (
           list.map((fx) => {
             const refObj: TimelineItemRef = { kind: 'vfx', id: fx.id };
@@ -910,9 +943,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       >
         {renderLockedRowVeil(locked)}
         {list.length === 0 ? (
-          <div className="h-full px-3 flex items-center gap-1.5 text-[10px] text-[#60577c]">
-            <span>{locked ? `${trackId} locked` : emptyHint}</span>
-          </div>
+          renderEmptyLane(trackId, locked, emptyHint, 'text')
         ) : (
           list.map((txt) => {
             const refObj: TimelineItemRef = { kind: 'text', id: txt.id };
@@ -975,9 +1006,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       >
         {renderLockedRowVeil(locked)}
         {list.length === 0 ? (
-          <div className="h-full px-3 flex items-center gap-1.5 text-[10px] text-[#60577c]">
-            <span>{locked ? `${trackId} locked` : emptyHint}</span>
-          </div>
+          renderEmptyLane(trackId, locked, emptyHint, 'audio')
         ) : (
           list.map((aud) => {
             const refObj: TimelineItemRef = { kind: 'audio', id: aud.id };
@@ -1111,7 +1140,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const tbDivider = <span aria-hidden="true" className="w-px h-5 bg-white/10 mx-0.5 shrink-0" />;
 
   return (
-    <div className="bg-[#0b0914] border-b border-white/10 flex flex-col select-none shrink-0 lg:shrink lg:flex-1 lg:min-h-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] relative">
+    <div className="bg-[#0b0914] border-b border-white/10 flex flex-col select-none flex-1 min-h-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] relative">
       {/* Timeline Action Bar */}
       <div className="px-1.5 sm:px-3 py-1 border-b border-white/[0.07] bg-[#0b0914] flex items-center justify-between gap-1 overflow-x-auto studio-scroll">
         <div className="flex items-center gap-0.5 shrink-0">
@@ -1369,7 +1398,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       )}
 
       {/* Multi-Track Scrollable Area */}
-      <div className="flex min-w-0 max-h-[26dvh] sm:max-h-[268px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto studio-scroll">
+      <div className="flex min-w-0 flex-1 min-h-0 overflow-y-auto studio-scroll">
         {/* Sticky Left Track Header Column with Lock Controls */}
         <div className="w-[60px] sm:w-[76px] shrink-0 bg-[#090710]/95 border-r border-white/[0.07] flex flex-col pt-7 pb-2 px-1 gap-1.5 sticky left-0 z-10 backdrop-blur-sm">
           {showV4 &&
@@ -1501,17 +1530,17 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {showV4 && renderVideoTrackRow('V4', v4Spans, 'h-7', 'V4 top-left PiP overlay')}
             {renderVideoTrackRow('V3', v3Spans, 'h-7', 'V3 top overlay (assign in Trim)')}
             {renderVideoTrackRow('V2', v2Spans, 'h-7', 'V2 PiP overlay (assign in Trim)')}
-            {renderVideoTrackRow('V1', v1Spans, 'h-11', 'Import photos or videos to begin')}
+            {renderVideoTrackRow('V1', v1Spans, 'h-11', 'Add video or photos')}
 
             {showFX2 && renderVfxTrackRow('FX2', fx2Layers, 'FX2 second effects layer')}
             {renderVfxTrackRow(
               'FX1',
               fx1Layers,
-              'Tap VFX tab to stack Glow, Glitch, Shake & Lightning'
+              'Add effect'
             )}
 
             {showT2 && renderTextTrackRow('T2', t2Overlays, 'T2 secondary captions / titles')}
-            {renderTextTrackRow('T1', t1Overlays, 'Tap Text tool to add captions')}
+            {renderTextTrackRow('T1', t1Overlays, 'Add text')}
 
             {stickerOverlays.length > 0 && (
               <div className="h-7 relative rounded-lg bg-[#110d1c]/80 border border-white/6 overflow-hidden">
@@ -1544,7 +1573,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             )}
 
-            {renderAudioTrackRow('A1', a1Clips, 'A1 music track')}
+            {renderAudioTrackRow('A1', a1Clips, 'Add audio')}
             {renderAudioTrackRow('A2', a2Clips, 'A2 SFX / second audio track')}
             {showA3 && renderAudioTrackRow('A3', a3Clips, 'A3 voiceover / third audio track')}
 

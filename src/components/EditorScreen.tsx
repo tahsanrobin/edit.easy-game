@@ -1,5 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, Download, Link2, Save, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Crosshair,
+  Diamond,
+  Download,
+  Gauge,
+  Link2,
+  Music,
+  Palette,
+  Save,
+  Scissors,
+  Sliders,
+  Sparkles,
+  Type,
+  X,
+} from 'lucide-react';
 import type {
   AnimeEffectSettings,
   AudioClip,
@@ -109,6 +126,18 @@ import { TimelinePanel } from './editor/TimelinePanel';
 import { ToolInspector } from './editor/ToolInspector';
 import { ExportModal } from './editor/ExportModal';
 
+const MOBILE_TOOLS: Array<{ id: EditorToolTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'trim', label: 'Edit', icon: Scissors },
+  { id: 'audio', label: 'Audio', icon: Music },
+  { id: 'text', label: 'Text', icon: Type },
+  { id: 'anime', label: 'Effects', icon: Sparkles },
+  { id: 'filters', label: 'Filters', icon: Palette },
+  { id: 'speed', label: 'Speed', icon: Gauge },
+  { id: 'transitions', label: 'Transitions', icon: Sliders },
+  { id: 'motion', label: 'Animate', icon: Diamond },
+  { id: 'tracking', label: 'Track', icon: Crosshair },
+];
+
 interface EditorScreenProps {
   project: Project;
   userPresets: UserPreset[];
@@ -157,6 +186,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [activeTab, setActiveTab] = useState<EditorToolTab>('trim');
+  // Phones: the tool panel is a bottom sheet opened from the bottom tool bar.
+  const [isToolSheetOpen, setIsToolSheetOpen] = useState(false);
+  const openToolSheet = (tab: EditorToolTab) => {
+    setActiveTab(tab);
+    setIsToolSheetOpen(true);
+  };
   const [selectedItem, setSelectedItem] = useState<SelectedItem>(
     project.videoClips[0] ? { kind: 'video', id: project.videoClips[0].id } : null
   );
@@ -2233,7 +2268,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       />
 
       {/* Studio Top Bar */}
-      <header className="h-12 sm:h-14 shrink-0 px-1.5 sm:px-5 bg-[#0b0914] border-b border-white/[0.07] flex items-center justify-between gap-2">
+      <header className="h-14 shrink-0 px-2 sm:px-5 bg-[#08070d] lg:bg-[#0b0914] lg:border-b border-white/[0.07] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
@@ -2245,7 +2280,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           aria-label="Back to Home"
           className="min-h-[40px] min-w-[40px] px-2 sm:px-2.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-center gap-1 text-sm font-medium text-[#c9c2e0] hover:text-white transition-colors shrink-0"
         >
-          <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
+          <X className="w-6 h-6 sm:w-4 sm:h-4" />
           <span className="hidden sm:inline">Home</span>
         </button>
 
@@ -2285,7 +2320,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setIsPlaying(false);
               setIsExportOpen(true);
             }}
-            className="min-h-[36px] px-3.5 sm:px-4 rounded-lg bg-violet-600 hover:bg-violet-500 active:bg-violet-700 text-white text-[13px] sm:text-sm font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[38px] px-4 rounded-xl bg-violet-500 hover:bg-violet-400 active:bg-violet-600 text-white text-sm font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export</span>
@@ -2374,7 +2409,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
       {/* Main Responsive Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12">
-        <div className="shrink-0 lg:shrink lg:col-span-7 xl:col-span-8 flex flex-col lg:min-h-0 lg:overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-hidden lg:col-span-7 xl:col-span-8 flex flex-col">
           <VideoPreview
             aspectRatio={project.aspectRatio}
             clips={resolvedTimeline.videoClips}
@@ -2418,6 +2453,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           />
 
           <TimelinePanel
+            onEmptyLaneTap={(kind) => {
+              if (kind === 'video') {
+                mediaFileInputRef.current?.click();
+                return;
+              }
+              openToolSheet(kind === 'vfx' ? 'anime' : kind);
+            }}
             clips={project.videoClips}
             vfxLayers={vfxLayers}
             textOverlays={project.textOverlays}
@@ -2564,7 +2606,36 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           />
         </div>
 
-        <div className="lg:col-span-5 xl:col-span-4 min-h-0 flex-1 border-t lg:border-t-0 lg:border-l border-white/8 overflow-hidden flex flex-col">
+        {isToolSheetOpen && (
+          <div
+            aria-hidden="true"
+            onClick={() => setIsToolSheetOpen(false)}
+            className="lg:hidden fixed inset-0 z-40 bg-black/45"
+          />
+        )}
+        <div
+          className={`${
+            isToolSheetOpen
+              ? 'fixed inset-x-0 bottom-0 z-50 h-[62dvh] flex rounded-t-2xl border-t border-white/10 bg-[#0b0914] shadow-[0_-16px_40px_rgba(0,0,0,0.6)]'
+              : 'hidden'
+          } lg:static lg:z-auto lg:h-auto lg:flex lg:rounded-none lg:shadow-none lg:border-t-0 lg:border-l lg:col-span-5 xl:col-span-4 min-h-0 border-white/8 overflow-hidden flex-col`}
+        >
+          <div className="lg:hidden shrink-0 px-4 pt-2 pb-1.5 flex flex-col items-center gap-1.5 border-b border-white/[0.07]">
+            <span aria-hidden="true" className="w-9 h-1 rounded-full bg-white/20" />
+            <div className="w-full flex items-center justify-between">
+              <span className="font-display text-[15px] font-semibold text-white">
+                {MOBILE_TOOLS.find((t) => t.id === activeTab)?.label ?? 'Tools'}
+              </span>
+              <button
+                type="button"
+                aria-label="Close tool panel"
+                onClick={() => setIsToolSheetOpen(false)}
+                className="min-h-[36px] min-w-[36px] rounded-full bg-white/[0.07] hover:bg-white/[0.12] flex items-center justify-center text-white"
+              >
+                <ChevronDown className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
           <ToolInspector
             activeTab={activeTab}
             onChangeTab={setActiveTab}
@@ -2678,6 +2749,35 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           />
         </div>
       </div>
+
+      {/* Phones: CapCut-style bottom tool bar */}
+      <nav
+        aria-label="Editing tools"
+        className="lg:hidden shrink-0 bg-[#08070d] border-t border-white/[0.07] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="flex overflow-x-auto studio-scroll px-1">
+          {MOBILE_TOOLS.map((tool) => {
+            const Icon = tool.icon;
+            const active = isToolSheetOpen && activeTab === tool.id;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  active ? setIsToolSheetOpen(false) : openToolSheet(tool.id)
+                }
+                className={`min-w-[68px] min-h-[62px] px-1 shrink-0 flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? 'text-violet-300' : 'text-[#d8d0f2] hover:text-white'
+                }`}
+              >
+                <Icon className="w-[22px] h-[22px]" />
+                <span className="text-[11px] font-medium whitespace-nowrap">{tool.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <ExportModal
         isOpen={isExportOpen}

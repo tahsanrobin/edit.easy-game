@@ -415,7 +415,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
       <div
         role="tablist"
         aria-label="Editing tools"
-        className="border-b border-white/[0.07] bg-[#0b0914] px-1.5 flex items-stretch gap-0.5 overflow-x-auto studio-scroll shrink-0"
+        className="border-b border-white/[0.07] bg-[#0b0914] px-1.5 hidden lg:flex items-stretch gap-0.5 overflow-x-auto studio-scroll shrink-0"
       >
         {TOOL_TABS.map((tab) => {
           const Icon = tab.icon;
