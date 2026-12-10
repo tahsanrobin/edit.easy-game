@@ -312,10 +312,11 @@ async function readBack(file: Blob) {
 
 // ---- Tests -------------------------------------------------------------------------------------
 
-test('only 720p and 1080p use the new engine (480p has no approved bitrate)', () => {
+test('480p, 720p and 1080p all use the new engine (Stage 1: 480p moved off the real-time engine)', () => {
+  assert.ok(isPreciseExportResolution('480p'));
   assert.ok(isPreciseExportResolution('720p'));
   assert.ok(isPreciseExportResolution('1080p'));
-  assert.ok(!isPreciseExportResolution('480p'));
+  assert.ok(!isPreciseExportResolution('preview'));
 });
 
 test('timelineHasAudio: audible audio clips or video clips with sound', () => {

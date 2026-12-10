@@ -2968,9 +2968,11 @@ function renderTimelineFrameImpl(
 }
 
 export function formatTimecode(seconds: number): string {
-  const clamped = Math.max(0, seconds);
-  const mins = Math.floor(clamped / 60);
-  const secs = Math.floor(clamped % 60);
-  const tenths = Math.floor((clamped % 1) * 10);
+  // Work in whole tenths. The small epsilon stops binary float error (11.7 is stored as
+  // 11.6999…) from showing one tenth too little, without rounding real values like 11.66 up.
+  const totalTenths = Math.floor(Math.max(0, seconds) * 10 + 1e-6);
+  const mins = Math.floor(totalTenths / 600);
+  const secs = Math.floor((totalTenths % 600) / 10);
+  const tenths = totalTenths % 10;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }

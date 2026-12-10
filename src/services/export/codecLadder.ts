@@ -12,13 +12,15 @@
  * Nothing is faked: if 1080p60 cannot be encoded, the plan says so and suggests real options.
  */
 
-export type ExportResolution = '720p' | '1080p';
+export type ExportResolution = '480p' | '720p' | '1080p';
 export type ExportFps = 30 | 60;
 export type ExportBitrateQuality = 'data_saver' | 'balanced' | 'high';
 export type ExportContainer = 'mp4' | 'webm';
 
 /** Approved starting bitrates (owner decision 5) for the "balanced" (Std) setting, bits/s. */
 export const BASE_VIDEO_BITRATES: Record<ExportResolution, Record<ExportFps, number>> = {
+  // 480p (Stage 1): scaled from 720p by pixel count (0.44x), rounded up for fast-motion gaming clips.
+  '480p': { 30: 2_500_000, 60: 3_800_000 },
   '720p': { 30: 5_000_000, 60: 7_500_000 },
   '1080p': { 30: 8_000_000, 60: 12_000_000 },
 };
@@ -37,10 +39,12 @@ export function videoBitrateFor(res: ExportResolution, fps: ExportFps, quality: 
 
 /** H.264 level per profile so the encoder accepts the size and frame rate (both orientations). */
 const AVC_LEVEL_HEX: Record<ExportResolution, Record<ExportFps, string>> = {
+  '480p': { 30: '1F', 60: '1F' }, // 3.1 (854x480 is 1620 macroblocks; 30 fps already exceeds level 3.0)
   '720p': { 30: '1F', 60: '20' }, // 3.1, 3.2
   '1080p': { 30: '28', 60: '2A' }, // 4.0, 4.2
 };
 const VP9_LEVEL: Record<ExportResolution, Record<ExportFps, string>> = {
+  '480p': { 30: '30', 60: '31' },
   '720p': { 30: '31', 60: '40' },
   '1080p': { 30: '40', 60: '41' },
 };

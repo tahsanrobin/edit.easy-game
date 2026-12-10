@@ -56,7 +56,7 @@ import type { MediaCache } from '../videoCompositor';
 /** Soundtrack is mixed and encoded in blocks of this length, kept ahead of the video. */
 export const AUDIO_BLOCK_SEC = 10;
 /** Resolutions with approved bitrates. Anything else stays on the old engine. */
-export const PRECISE_EXPORT_RESOLUTIONS: readonly ExportResolution[] = ['720p', '1080p'];
+export const PRECISE_EXPORT_RESOLUTIONS: readonly ExportResolution[] = ['480p', '720p', '1080p'];
 
 export function isPreciseExportResolution(quality: string): quality is ExportResolution {
   return (PRECISE_EXPORT_RESOLUTIONS as readonly string[]).includes(quality);
