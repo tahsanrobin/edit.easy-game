@@ -3,6 +3,8 @@ import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Copy,
+  History,
+  Play,
   ImagePlus,
   LayoutTemplate,
   Pencil,
@@ -10,6 +12,7 @@ import {
   RectangleHorizontal,
   RectangleVertical,
   Scissors,
+  Settings,
   Smartphone,
   Sparkles,
   Square,
@@ -41,6 +44,8 @@ interface HomeScreenProps {
   onDuplicateProject: (id: string) => void;
   onRenameProject: (id: string, title: string) => void;
   onOpenDeviceTest: () => void;
+  onOpenSettings: () => void;
+  onOpenExportHistory: () => void;
   isImporting: boolean;
   storageNotice?: string | null;
   onDismissStorageNotice?: () => void;
@@ -68,6 +73,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onDuplicateProject,
   onRenameProject,
   onOpenDeviceTest,
+  onOpenSettings,
+  onOpenExportHistory,
   isImporting,
   storageNotice,
   onDismissStorageNotice,
@@ -128,6 +135,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
+  // Most recently edited project, for the "Continue editing" card.
+  const lastEdited = projects.reduce<Project | null>(
+    (best, p) => (!best || p.updatedAt > best.updatedAt ? p : best),
+    null
+  );
+
   const ratioLabel = (ratio: AspectRatio) =>
     ratio === '9:16' ? 'Reels 9:16' : ratio === '16:9' ? 'Wide 16:9' : 'Square 1:1';
 
@@ -166,7 +179,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       />
 
       {/* Top bar: brand chip + default canvas ratio */}
-      <header className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-3">
+      <header className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => scrollToSection('home-top', 'edit')}
@@ -178,10 +191,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             referrerPolicy="no-referrer"
             className="w-6 h-6 rounded-md object-cover"
           />
-          <span className="font-display text-[15px] font-bold tracking-tight text-white">Edit EasyGame</span>
+          <span className="font-display text-[14px] sm:text-[15px] font-bold tracking-tight text-white whitespace-nowrap">Edit EasyGame</span>
         </button>
 
-        <div
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
           role="radiogroup"
           aria-label="Canvas ratio for new projects"
           className="inline-flex items-center p-0.5 rounded-xl bg-white/[0.05] border border-white/10"
@@ -194,13 +208,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               aria-checked={defaultAspectRatio === ratio}
               aria-label={ratioLabel(ratio)}
               onClick={() => onChangeDefaultAspectRatio(ratio)}
-              className={`min-h-[32px] px-2.5 rounded-[10px] text-[11px] font-semibold font-mono-tabular transition-colors ${
+              className={`min-h-[32px] px-2 sm:px-2.5 rounded-[10px] text-[11px] font-semibold font-mono-tabular transition-colors ${
                 defaultAspectRatio === ratio ? 'bg-white text-[#100c1c]' : 'text-[#a39bc0] hover:text-white'
               }`}
             >
               {ratio}
             </button>
           ))}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-[#e7e1fb] hover:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+          >
+            <Settings className="w-[18px] h-[18px]" />
+          </button>
         </div>
       </header>
 
@@ -228,6 +251,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             )}
           </div>
+        )}
+
+        {/* Continue editing: the last project touched, one tap away */}
+        {lastEdited && (
+          <button
+            type="button"
+            onClick={() => onOpenProject(lastEdited)}
+            aria-label={`Continue editing ${lastEdited.title}`}
+            className="w-full flex items-center gap-3 p-2.5 pr-3.5 rounded-[20px] bg-[#17122a] border border-violet-400/25 text-left active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          >
+            <span className="relative w-14 h-14 shrink-0 rounded-xl overflow-hidden bg-[#08070d]">
+              <img
+                src={lastEdited.coverImage || ASSET_IMAGES.cyberClutch}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] font-semibold uppercase tracking-wide text-violet-300">Continue editing</span>
+              <span className="block font-display text-[15px] font-semibold text-white truncate">{lastEdited.title}</span>
+              <span className="block text-[11.5px] text-[#8f86ad]">Edited {formatRelativeTime(lastEdited.updatedAt)}</span>
+            </span>
+            <span aria-hidden="true" className="w-10 h-10 shrink-0 rounded-full bg-violet-600 flex items-center justify-center">
+              <Play className="w-4 h-4 text-white fill-white ml-0.5" />
+            </span>
+          </button>
         )}
 
         {/* Two big start cards */}
@@ -285,9 +335,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <section id="recent-projects" className="space-y-3 scroll-mt-4">
           <div className="flex items-center justify-between gap-4">
             <h2 className="font-display text-xl font-bold text-white">Projects</h2>
-            <span className="text-xs font-mono-tabular text-[#8f86ad]">
-              {projects.length} {projects.length === 1 ? 'project' : 'projects'}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-mono-tabular text-[#8f86ad]">
+                {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenExportHistory}
+                className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.05] border border-white/10 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#d8d0f2] hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              >
+                <History className="w-3.5 h-3.5" />
+                Export history
+              </button>
+            </div>
           </div>
 
           {projects.length === 0 ? (

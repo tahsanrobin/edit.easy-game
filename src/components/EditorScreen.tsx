@@ -124,7 +124,7 @@ import { buildFreezeFrame, FREEZE_DURATION } from '../services/clipEditTools';
 import { VideoPreview, type GradeCompareMode } from './editor/VideoPreview';
 import { TimelinePanel } from './editor/TimelinePanel';
 import { ToolInspector } from './editor/ToolInspector';
-import { ExportModal } from './editor/ExportModal';
+import { ExportModal, type ExportCompleteInfo } from './editor/ExportModal';
 
 const MOBILE_TOOLS: Array<{ id: EditorToolTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'trim', label: 'Edit', icon: Scissors },
@@ -151,6 +151,13 @@ interface EditorScreenProps {
   onDismissStorageNotice?: () => void;
   onBackHome: () => void;
   onOpenDeviceTest: () => void;
+  /** Starting values for the Export panel, from Settings. */
+  exportDefaults?: {
+    quality: '480p' | '720p' | '1080p';
+    fps: 30 | 60;
+    bitrateQuality: 'data_saver' | 'balanced' | 'high';
+  };
+  onExportComplete?: (info: ExportCompleteInfo) => void;
 }
 
 /** How many edits Undo can step back through. */
@@ -181,6 +188,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   onDismissStorageNotice,
   onBackHome,
   onOpenDeviceTest,
+  exportDefaults,
+  onExportComplete,
 }) => {
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -2795,6 +2804,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         isPreviewMuted={isMuted}
         onClose={() => setIsExportOpen(false)}
         onOpenDeviceTest={onOpenDeviceTest}
+        defaultQuality={exportDefaults?.quality}
+        defaultFps={exportDefaults?.fps}
+        defaultBitrateQuality={exportDefaults?.bitrateQuality}
+        onExportComplete={onExportComplete}
       />
     </div>
   );

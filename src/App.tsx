@@ -37,6 +37,16 @@ import { deleteMediaBlob } from './services/mediaDb';
 import { HomeScreen } from './components/HomeScreen';
 import { EditorScreen } from './components/EditorScreen';
 import { DeviceCompatibilityModal } from './components/DeviceCompatibilityModal';
+import { SettingsScreen } from './components/SettingsScreen';
+import { WelcomeScreen } from './components/WelcomeScreen';
+import type { ExportCompleteInfo } from './components/editor/ExportModal';
+import { loadSettings, saveSettings, type AppSettings } from './services/appSettings';
+import {
+  addExportHistoryEntry,
+  clearExportHistory,
+  loadExportHistory,
+  type ExportHistoryEntry,
+} from './services/exportHistory';
 
 export function collectProjectMediaRefs(project: Project): {
   mediaIds: Set<string>;
@@ -284,7 +294,30 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>(() => initialLoadRef.current!.projects);
   const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets());
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [defaultAspectRatio, setDefaultAspectRatio] = useState<AspectRatio>('9:16');
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [settingsWarning, setSettingsWarning] = useState<string | null>(null);
+  const [exportHistory, setExportHistory] = useState<ExportHistoryEntry[]>(() => loadExportHistory());
+  const [settingsView, setSettingsView] = useState<null | 'settings' | 'history'>(null);
+
+  const updateSettings = (patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      setSettingsWarning(
+        saveSettings(next)
+          ? null
+          : 'This device did not allow saving settings. They will reset when the app is closed.'
+      );
+      return next;
+    });
+  };
+
+  // The ratio chosen on Home is remembered as the default for new projects.
+  const defaultAspectRatio = settings.defaultAspectRatio;
+  const setDefaultAspectRatio = (ratio: AspectRatio) => updateSettings({ defaultAspectRatio: ratio });
+
+  const handleExportComplete = (projectId: string, projectTitle: string, info: ExportCompleteInfo) => {
+    setExportHistory(addExportHistoryEntry({ ...info, projectId, projectTitle }));
+  };
   const [isImporting, setIsImporting] = useState(false);
   const [isDeviceTestOpen, setIsDeviceTestOpen] = useState(false);
   const [storageNotice, setStorageNotice] = useState<string | null>(
@@ -546,6 +579,12 @@ export default function App() {
               onDismissStorageNotice={() => setStorageNotice(null)}
               onBackHome={() => setActiveProjectId(null)}
               onOpenDeviceTest={() => setIsDeviceTestOpen(true)}
+              exportDefaults={{
+                quality: settings.defaultExportResolution,
+                fps: settings.defaultExportFps,
+                bitrateQuality: settings.defaultBitrateQuality,
+              }}
+              onExportComplete={(info) => handleExportComplete(activeProject.id, activeProject.title, info)}
             />
           </motion.div>
         ) : (
@@ -569,11 +608,35 @@ export default function App() {
               onDuplicateProject={handleDuplicateProject}
               onRenameProject={handleRenameProject}
               onOpenDeviceTest={() => setIsDeviceTestOpen(true)}
+              onOpenSettings={() => setSettingsView('settings')}
+              onOpenExportHistory={() => setSettingsView('history')}
               isImporting={isImporting}
               storageNotice={storageNotice}
               onDismissStorageNotice={() => setStorageNotice(null)}
             />
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {settingsView && !activeProject && (
+          <SettingsScreen
+            key="settings"
+            settings={settings}
+            onChangeSettings={updateSettings}
+            exportHistory={exportHistory}
+            onClearExportHistory={() => {
+              clearExportHistory();
+              setExportHistory([]);
+            }}
+            onOpenDeviceTest={() => setIsDeviceTestOpen(true)}
+            onClose={() => setSettingsView(null)}
+            initialSection={settingsView === 'history' ? 'history' : undefined}
+            saveWarning={settingsWarning}
+          />
+        )}
+        {!settings.welcomeSeen && (
+          <WelcomeScreen key="welcome" onContinueAsGuest={() => updateSettings({ welcomeSeen: true })} />
         )}
       </AnimatePresence>
 

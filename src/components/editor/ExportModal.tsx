@@ -72,6 +72,23 @@ interface ExportModalProps {
   isPreviewMuted?: boolean;
   onClose: () => void;
   onOpenDeviceTest?: () => void;
+  /** Starting values for the panel (from Settings). Each export can still change them. */
+  defaultQuality?: ExportQuality;
+  defaultFps?: 30 | 60;
+  defaultBitrateQuality?: ExportBitrateQuality;
+  /** Called once per finished, downloadable export (used for the local export history). */
+  onExportComplete?: (info: ExportCompleteInfo) => void;
+}
+
+export interface ExportCompleteInfo {
+  resolution: ExportQuality;
+  width: number;
+  height: number;
+  fps: number;
+  container: 'mp4' | 'webm';
+  durationSec: number;
+  sizeBytes: number;
+  engine: 'precise' | 'legacy';
 }
 
 type ExportQuality = '480p' | '720p' | '1080p';
@@ -498,10 +515,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   isPreviewMuted = false,
   onClose,
   onOpenDeviceTest,
+  defaultQuality = '720p',
+  defaultFps = 30,
+  defaultBitrateQuality = 'balanced',
+  onExportComplete,
 }) => {
-  const [quality, setQuality] = useState<ExportQuality>('720p');
-  const [fps, setFps] = useState<30 | 60>(30);
-  const [bitrateQuality, setBitrateQuality] = useState<ExportBitrateQuality>('balanced');
+  const [quality, setQuality] = useState<ExportQuality>(defaultQuality);
+  const [fps, setFps] = useState<30 | 60>(defaultFps);
+  const [bitrateQuality, setBitrateQuality] = useState<ExportBitrateQuality>(defaultBitrateQuality);
   const [status, setStatus] = useState<'idle' | 'rendering' | 'done' | 'error'>('idle');
   const [progress, setProgress] = useState(0);
   const [etaSec, setEtaSec] = useState<number | null>(null);
@@ -797,6 +818,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       downloadFileRef.current = result.file;
       setDownloadUrl(URL.createObjectURL(result.file));
       setFileExt(result.fileExtension);
+      onExportComplete?.({
+        resolution: quality,
+        width: targetRes.width,
+        height: targetRes.height,
+        fps,
+        container: result.fileExtension,
+        durationSec: totalDuration,
+        sizeBytes: result.file.size,
+        engine: 'precise',
+      });
       setFallbackNote(joinNotes(...result.notices));
       setProgress(100);
       setEtaSec(0);
@@ -1109,6 +1140,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
       const url = URL.createObjectURL(blob);
       downloadFileRef.current = blob;
+      onExportComplete?.({
+        resolution: quality,
+        width: targetRes.width,
+        height: targetRes.height,
+        fps,
+        container: blob.type.includes('mp4') ? 'mp4' : 'webm',
+        durationSec: totalDuration,
+        sizeBytes: blob.size,
+        engine: 'legacy',
+      });
       setDownloadUrl(url);
       setProgress(100);
       setEtaSec(0);
