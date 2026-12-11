@@ -91,6 +91,7 @@ import {
 } from '../../services/transitionEngine';
 import { ColorGradingStudio } from './ColorGradingStudio';
 import { VfxKeyframePanel } from './VfxKeyframePanel';
+import TextStylePanel from './TextStylePanel';
 import { hasVfxKeyframes, upsertVfxKeyframe, vfxValuesAt } from '../../services/vfxKeyframes';
 import { MotionTrackingStudio } from './MotionTrackingStudio';
 import {
@@ -2555,8 +2556,8 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     </div>
                     <input
                       type="range"
-                      min={5}
-                      max={95}
+                      min={2}
+                      max={98}
                       value={
                         selectedText.xPercent ??
                         ((selectedText.textAlign ?? 'center') === 'left'
@@ -2589,8 +2590,8 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     </div>
                     <input
                       type="range"
-                      min={10}
-                      max={90}
+                      min={2}
+                      max={98}
                       value={
                         selectedText.yPercent ??
                         (selectedText.positionY === 'top'
@@ -2666,7 +2667,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     <input
                       type="range"
                       min={20}
-                      max={68}
+                      max={120}
                       value={selectedText.fontSize}
                       onChange={(e) =>
                         onUpdateTextOverlay(selectedText.id, {
@@ -2677,6 +2678,11 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     />
                   </div>
                 </div>
+
+                <TextStylePanel
+                  text={selectedText}
+                  onChange={(style) => onUpdateTextOverlay(selectedText.id, { style })}
+                />
 
                 {motionTracks.length > 0 && (
                   <div className="rounded-xl bg-[#0e0b18] border border-white/8 p-2.5 space-y-2">

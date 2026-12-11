@@ -39,6 +39,7 @@ import { applyKeyframeEasing } from './keyframeEasing';
 import { resolveVfxLayerAt } from './vfxKeyframes';
 import { getClipEditState, getClipMediaTime, hasCrop, isFreezeFrame } from './clipEditTools';
 import { evaluateTextAnimation } from './textAnimation';
+import { glowBlur as textStyleGlowBlur, hexToRgba, resolveTextStyle, shadowGeometry } from './textStyle';
 import {
   computeTrackSpansLocal,
   getClipDurationSafe as sharedGetClipDuration,
@@ -1483,6 +1484,115 @@ function applyTextGlow(ctx: CanvasRenderingContext2D, color: string, blur: numbe
   ctx.shadowBlur = Math.max(0, blur);
 }
 
+/** Where a text sits on the frame, for touch editing in the preview. Canvas pixels. */
+export interface TextOverlayLayout {
+  /** Anchor point (the point the text is drawn around), after animation offsets. */
+  x: number;
+  y: number;
+  /** Box around the text relative to the anchor, before scale and rotation. */
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  scale: number;
+  rotationDeg: number;
+  /** Following a motion track: its position comes from the track, not xPercent/yPercent. */
+  attached: boolean;
+  /** The position the text uses when not animated (what dragging changes). */
+  baseXPercent: number;
+  baseYPercent: number;
+}
+
+/**
+ * Same position, font, wrapping and line spacing as drawTextOverlay, without drawing.
+ * Measures the full text (not the typewriter's visible part) so the box does not jump.
+ */
+export function getTextOverlayLayout(
+  ctx: CanvasRenderingContext2D,
+  overlay: TextOverlay,
+  currentTime: number,
+  width: number,
+  height: number,
+  motionTracks?: MotionTrackData[],
+  allClipSpans: ClipTimelineSpan[] = []
+): TextOverlayLayout | null {
+  if (!overlay.text.trim()) return null;
+  const scaleFactor = width / 720;
+  const pxSize = Math.round(overlay.fontSize * Math.max(0.75, scaleFactor));
+  const align = overlay.textAlign ?? 'center';
+  const baseXPercent = overlay.xPercent ?? (align === 'left' ? 8 : align === 'right' ? 92 : 50);
+  const baseYPercent =
+    overlay.yPercent ?? (overlay.positionY === 'top' ? 16 : overlay.positionY === 'center' ? 50 : 84);
+  const resolvedPos = resolveAttachedOverlayPosition(
+    overlay.motionTrackAttachment,
+    motionTracks,
+    currentTime,
+    allClipSpans,
+    baseXPercent,
+    baseYPercent
+  );
+  let y = height * (resolvedPos.yPercent / 100);
+  let x = width * (resolvedPos.xPercent / 100);
+  const anim = evaluateTextAnimation(overlay, currentTime);
+  if (anim.offsetRefY !== 0) y += anim.offsetRefY * scaleFactor;
+  if (anim.offsetRefX !== 0) x += anim.offsetRefX * scaleFactor;
+  if (anim.offsetPctX !== 0) x += (anim.offsetPctX / 100) * width;
+  if (anim.offsetPctY !== 0) y += (anim.offsetPctY / 100) * height;
+
+  const ts = resolveTextStyle(overlay.style, overlay.stylePreset);
+  const lhScale = ts ? ts.lineHeight / 100 : 1;
+  const weight = (presetWeight: number) => (ts?.bold ? 800 : presetWeight);
+  let font: string;
+  let lineH: number;
+  let padRef = 18;
+  let extraH = pxSize * 0.35;
+  let text = overlay.text;
+  if (overlay.stylePreset === 'manga') {
+    text = text.toUpperCase();
+    font = `${weight(800)} ${pxSize}px "Outfit", sans-serif`;
+    lineH = pxSize * 1.18 * lhScale;
+  } else if (overlay.stylePreset === 'neon') {
+    font = `${weight(700)} ${pxSize}px "Outfit", sans-serif`;
+    lineH = pxSize * 1.18 * lhScale;
+  } else if (overlay.stylePreset === 'killfeed') {
+    const kfSize = Math.round(pxSize * 0.8);
+    font = `${weight(700)} ${kfSize}px "JetBrains Mono", monospace`;
+    lineH = kfSize * 1.3 * lhScale;
+    padRef = 20;
+    extraH = kfSize * 0.45;
+  } else {
+    font = `${weight(600)} ${pxSize}px "Plus Jakarta Sans", sans-serif`;
+    lineH = pxSize * 1.24 * lhScale;
+  }
+
+  ctx.save();
+  ctx.font = font;
+  if (ts && ts.letterSpacing !== 0 && 'letterSpacing' in ctx) {
+    ctx.letterSpacing = `${ts.letterSpacing * scaleFactor}px`;
+  }
+  const lines = wrapTextLines(ctx, text, width * 0.84);
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  ctx.restore();
+
+  const padX = padRef * scaleFactor;
+  const boxW = widest + padX * 2;
+  const boxH = lines.length * lineH + extraH;
+  const left = align === 'left' ? -padX : align === 'right' ? -boxW + padX : -boxW / 2;
+  return {
+    x,
+    y,
+    left,
+    right: left + boxW,
+    top: -boxH / 2,
+    bottom: boxH / 2,
+    scale: anim.scale,
+    rotationDeg: anim.rotationDeg + (ts?.rotation ?? 0),
+    attached: Boolean(overlay.motionTrackAttachment),
+    baseXPercent,
+    baseYPercent,
+  };
+}
+
 /** Exported for tests; the app calls it through renderTimelineFrame. */
 export function drawTextOverlay(
   ctx: CanvasRenderingContext2D,
@@ -1529,39 +1639,133 @@ export function drawTextOverlay(
   if (anim.offsetPctX !== 0) x += (anim.offsetPctX / 100) * width;
   if (anim.offsetPctY !== 0) y += (anim.offsetPctY / 100) * height;
 
+  // Stage 4 per-text style. null when the text has none: then every step below draws exactly
+  // what it did before (the legacy drawing test checks this).
+  const ts = resolveTextStyle(overlay.style, overlay.stylePreset);
+  const lhScale = ts ? ts.lineHeight / 100 : 1;
+  const weight = (presetWeight: number) => (ts?.bold ? 800 : presetWeight);
+
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.translate(x, y);
-  if (anim.rotationDeg !== 0) ctx.rotate((anim.rotationDeg * Math.PI) / 180);
+  const rotationDeg = anim.rotationDeg + (ts?.rotation ?? 0);
+  if (rotationDeg !== 0) ctx.rotate((rotationDeg * Math.PI) / 180);
   ctx.scale(animScale, animScale);
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
+  if (ts && ts.letterSpacing !== 0 && 'letterSpacing' in ctx) {
+    ctx.letterSpacing = `${ts.letterSpacing * scaleFactor}px`;
+  }
 
   const maxLineWidth = width * 0.84;
 
+  /** Box behind the text: the preset's own box, or the style's background override. */
+  const boxFill = (presetFill: string | null): string | null => {
+    if (!ts?.background) return presetFill;
+    return ts.background.opacity > 0 ? hexToRgba(ts.background.color, ts.background.opacity / 100) : null;
+  };
+  const drawBox = (
+    lines: string[],
+    lineH: number,
+    extraH: number,
+    padRef: number,
+    radiusRef: number,
+    fill: string,
+    border: string | null
+  ) => {
+    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const padX = padRef * scaleFactor;
+    const boxW = widest + padX * 2;
+    const boxH = lines.length * lineH + extraH;
+    const boxX = align === 'left' ? -padX : align === 'right' ? -boxW + padX : -boxW / 2;
+    ctx.fillStyle = fill;
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+    }
+    ctx.beginPath();
+    ctx.roundRect(boxX, -boxH / 2, boxW, boxH, radiusRef * scaleFactor);
+    ctx.fill();
+    if (border) ctx.stroke();
+  };
+  /** Glow, drop shadow and outline drawn under one line, before the preset's own fill. */
+  const underlay = (line: string, ly: number, withOutline: boolean) => {
+    if (!ts) return;
+    const outlinePx = withOutline ? ts.outlineWidth * scaleFactor : 0;
+    if (ts.glow > 0) {
+      ctx.save();
+      ctx.shadowColor = ts.glowColor;
+      ctx.shadowBlur = textStyleGlowBlur(ts.glow) * scaleFactor;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = ts.glowColor;
+      ctx.fillText(line, 0, ly);
+      ctx.restore();
+    }
+    if (ts.shadow > 0) {
+      const geo = shadowGeometry(ts.shadow);
+      ctx.save();
+      ctx.shadowColor = ts.shadowColor;
+      ctx.shadowBlur = geo.blur * scaleFactor;
+      ctx.shadowOffsetX = geo.offset * scaleFactor;
+      ctx.shadowOffsetY = geo.offset * scaleFactor;
+      if (outlinePx > 0) {
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = outlinePx * 2;
+        ctx.strokeStyle = ts.outlineColor;
+        ctx.strokeText(line, 0, ly);
+      }
+      ctx.fillStyle = overlay.color;
+      ctx.fillText(line, 0, ly);
+      ctx.restore();
+    }
+    if (outlinePx > 0) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0)';
+      ctx.shadowBlur = 0;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = outlinePx * 2;
+      ctx.strokeStyle = ts.outlineColor;
+      ctx.strokeText(line, 0, ly);
+      ctx.restore();
+    }
+  };
+
   if (overlay.stylePreset === 'manga') {
     const txt = visibleText.toUpperCase();
-    ctx.font = `800 ${pxSize}px "Outfit", sans-serif`;
+    ctx.font = `${weight(800)} ${pxSize}px "Outfit", sans-serif`;
     const lines = wrapTextLines(ctx, txt, maxLineWidth);
-    const lineH = pxSize * 1.18;
+    const lineH = pxSize * 1.18 * lhScale;
     const startY = -((lines.length - 1) * lineH) / 2;
-    ctx.lineWidth = Math.max(4, pxSize * 0.16);
-    ctx.strokeStyle = '#08070d';
+    const mangaBox = boxFill(null);
+    if (mangaBox) drawBox(lines, lineH, pxSize * 0.35, 18, 6, mangaBox, null);
+    // Manga already has an outline: the style's outline replaces it instead of adding a second.
+    const customOutline = ts !== null && ts.outlineWidth > 0;
+    ctx.lineWidth = customOutline ? ts.outlineWidth * scaleFactor * 2 : Math.max(4, pxSize * 0.16);
+    ctx.strokeStyle = customOutline ? ts.outlineColor : '#08070d';
+    if (customOutline) ctx.lineJoin = 'round';
     ctx.fillStyle = overlay.color;
     if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     lines.forEach((line, idx) => {
       const ly = startY + idx * lineH;
+      if (ts) {
+        underlay(line, ly, false);
+        ctx.fillStyle = overlay.color;
+      }
       ctx.strokeText(line, 0, ly);
       ctx.fillText(line, 0, ly);
     });
   } else if (overlay.stylePreset === 'neon') {
     const pulseBlur = glowBlur !== null ? glowBlur / scaleFactor : 22;
-    ctx.font = `700 ${pxSize}px "Outfit", sans-serif`;
+    ctx.font = `${weight(700)} ${pxSize}px "Outfit", sans-serif`;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
-    const lineH = pxSize * 1.18;
+    const lineH = pxSize * 1.18 * lhScale;
     const startY = -((lines.length - 1) * lineH) / 2;
+    const neonBox = boxFill(null);
+    if (neonBox) drawBox(lines, lineH, pxSize * 0.35, 18, 6, neonBox, null);
     lines.forEach((line, idx) => {
       const ly = startY + idx * lineH;
+      if (ts) underlay(line, ly, true);
       ctx.shadowColor = '#a855f7';
       ctx.shadowBlur = pulseBlur * scaleFactor;
       ctx.fillStyle = overlay.color;
@@ -1572,45 +1776,38 @@ export function drawTextOverlay(
     });
   } else if (overlay.stylePreset === 'killfeed') {
     const kfSize = Math.round(pxSize * 0.8);
-    ctx.font = `700 ${kfSize}px "JetBrains Mono", monospace`;
+    ctx.font = `${weight(700)} ${kfSize}px "JetBrains Mono", monospace`;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
-    const lineH = kfSize * 1.3;
-    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    const padX = 20 * scaleFactor;
-    const boxW = widest + padX * 2;
-    const boxH = lines.length * lineH + kfSize * 0.45;
-    const boxX = align === 'left' ? -padX : align === 'right' ? -boxW + padX : -boxW / 2;
-    ctx.fillStyle = 'rgba(14, 11, 24, 0.86)';
-    ctx.strokeStyle = '#a855f7';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(boxX, -boxH / 2, boxW, boxH, 8 * scaleFactor);
-    ctx.fill();
-    ctx.stroke();
+    const lineH = kfSize * 1.3 * lhScale;
+    const kfBox = boxFill('rgba(14, 11, 24, 0.86)');
+    if (kfBox) drawBox(lines, lineH, kfSize * 0.45, 20, 8, kfBox, '#a855f7');
     ctx.fillStyle = overlay.color;
     if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     const startY = -((lines.length - 1) * lineH) / 2;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, 0, startY + idx * lineH);
+      const ly = startY + idx * lineH;
+      if (ts) {
+        underlay(line, ly, true);
+        ctx.fillStyle = overlay.color;
+      }
+      ctx.fillText(line, 0, ly);
     });
   } else {
-    ctx.font = `600 ${pxSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `${weight(600)} ${pxSize}px "Plus Jakarta Sans", sans-serif`;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
-    const lineH = pxSize * 1.24;
-    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    const padX = 18 * scaleFactor;
-    const boxW = widest + padX * 2;
-    const boxH = lines.length * lineH + pxSize * 0.35;
-    const boxX = align === 'left' ? -padX : align === 'right' ? -boxW + padX : -boxW / 2;
-    ctx.fillStyle = 'rgba(8, 7, 13, 0.72)';
-    ctx.beginPath();
-    ctx.roundRect(boxX, -boxH / 2, boxW, boxH, 6 * scaleFactor);
-    ctx.fill();
+    const lineH = pxSize * 1.24 * lhScale;
+    const subBox = boxFill('rgba(8, 7, 13, 0.72)');
+    if (subBox) drawBox(lines, lineH, pxSize * 0.35, 18, 6, subBox, null);
     ctx.fillStyle = overlay.color;
     if (glowBlur !== null) applyTextGlow(ctx, overlay.color, glowBlur);
     const startY = -((lines.length - 1) * lineH) / 2;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, 0, startY + idx * lineH);
+      const ly = startY + idx * lineH;
+      if (ts) {
+        underlay(line, ly, true);
+        ctx.fillStyle = overlay.color;
+      }
+      ctx.fillText(line, 0, ly);
     });
   }
 

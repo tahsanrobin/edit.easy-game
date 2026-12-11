@@ -503,7 +503,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     };
     const onPointerDown = (e: PointerEvent) => {
       const t = e.target;
-      if (t instanceof HTMLInputElement && t.type === 'range' && !controlGestureSnapshotRef.current) {
+      const isGestureControl =
+        (t instanceof HTMLInputElement && t.type === 'range') ||
+        (t instanceof Element && t.closest('[data-undo-gesture]') !== null);
+      if (isGestureControl && !controlGestureSnapshotRef.current) {
         controlGestureSnapshotRef.current = projectRef.current;
       }
     };
@@ -1561,6 +1564,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     showToast(`Imported ${imported.length} subtitles to ${targetTrack}`);
   };
 
+  // Texts that can be edited by touch on the preview (not copies from inside compound clips).
+  const editableTextIds = useMemo(
+    () => new Set(project.textOverlays.map((t) => t.id)),
+    [project.textOverlays]
+  );
+
   const handleUpdateTextOverlay = (id: string, patch: Partial<TextOverlay>) => {
     const target = project.textOverlays.find((t) => t.id === id);
     if (!target || !guardTrackUnlocked(target.track ?? 'T1')) return;
@@ -2453,6 +2462,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setIsPlaying(false);
               setCurrentTime(t);
             }}
+            selectedTextId={selectedItem?.kind === 'text' ? selectedItem.id : null}
+            editableTextIds={editableTextIds}
+            onSelectText={(id, openTools) => {
+              setSelectedItem({ kind: 'text', id });
+              setActiveTab('text');
+              if (openTools) setIsToolSheetOpen(true);
+            }}
+            onUpdateTextOverlay={handleUpdateTextOverlay}
             onToggleMute={() => setIsMuted((m) => !m)}
             onChangeAspectRatio={(ratio) =>
               commitChange((prev) => ({ ...prev, aspectRatio: ratio }))

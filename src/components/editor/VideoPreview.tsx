@@ -29,6 +29,7 @@ import {
   renderTimelineFrame,
 } from '../../services/videoCompositor';
 import { rgbToHexColor } from '../../services/compositingEngine';
+import { TextTransformLayer } from './TextTransformLayer';
 import {
   evaluateMotionTrackPoint,
   sortMotionTrackPoints,
@@ -62,6 +63,11 @@ interface VideoPreviewProps {
   onCancelEyedropper?: () => void;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
+  /** Touch editing of text on the paused preview (optional). */
+  selectedTextId?: string | null;
+  editableTextIds?: ReadonlySet<string>;
+  onSelectText?: (id: string, openTools: boolean) => void;
+  onUpdateTextOverlay?: (id: string, patch: Partial<TextOverlay>) => void;
   onToggleMute: () => void;
   onChangeAspectRatio: (ratio: AspectRatio) => void;
 }
@@ -92,6 +98,10 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   onCancelEyedropper,
   onTogglePlay,
   onSeek,
+  selectedTextId = null,
+  editableTextIds,
+  onSelectText,
+  onUpdateTextOverlay,
   onToggleMute,
   onChangeAspectRatio,
 }) => {
@@ -303,6 +313,12 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   };
 
   const splitPct = Math.round(Math.min(0.92, Math.max(0.08, gradeCompareSplit)) * 100);
+  // While a selected text is on screen, the big paused-play icon would cover it.
+  const isSelectedTextOnScreen =
+    selectedTextId !== null &&
+    textOverlays.some(
+      (t) => t.id === selectedTextId && currentTime >= t.startTime && currentTime <= t.startTime + t.duration
+    );
 
   return (
     <div className="shrink-0 flex flex-col items-center justify-center bg-[#08070d] lg:bg-[#06050b] lg:border-b border-white/10 px-3 pt-1 sm:pt-3 pb-1.5 sm:pb-2.5 select-none">
@@ -355,6 +371,27 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
           height={height}
           className="w-full h-full object-contain block"
         />
+
+        {!isPlaying &&
+          !isEyedropperActive &&
+          !isTrackingPickMode &&
+          gradeCompareMode !== 'split' &&
+          editableTextIds &&
+          onSelectText &&
+          onUpdateTextOverlay && (
+            <TextTransformLayer
+              textOverlays={textOverlays}
+              clips={clips}
+              motionTracks={motionTracks}
+              currentTime={currentTime}
+              width={width}
+              height={height}
+              selectedTextId={selectedTextId}
+              editableTextIds={editableTextIds}
+              onSelectText={onSelectText}
+              onUpdateText={onUpdateTextOverlay}
+            />
+          )}
 
         {isTrackingPickMode && !isEyedropperActive && (
           <div
@@ -581,7 +618,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
           </>
         )}
 
-        {!isPlaying && gradeCompareMode !== 'split' && !isEyedropperActive && (
+        {!isPlaying && gradeCompareMode !== 'split' && !isEyedropperActive && !isSelectedTextOnScreen && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
             <div className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-sm ring-1 ring-white/25 text-white flex items-center justify-center">
               <Play className="w-5 h-5 ml-0.5 fill-current" />

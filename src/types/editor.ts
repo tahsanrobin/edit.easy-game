@@ -421,7 +421,7 @@ export interface TextOverlay {
   duration: number; // seconds
   stylePreset: TextStylePreset;
   color: string;
-  fontSize: number; // relative px scale 20 - 72
+  fontSize: number; // relative px scale 20 - 120
   positionY: 'top' | 'center' | 'bottom';
   yPercent?: number; // optional fine vertical % (10 - 90)
   xPercent?: number; // optional fine horizontal % (5 - 95)
@@ -435,6 +435,27 @@ export interface TextOverlay {
   /** Phase 2 (optional): custom motion keyframes. */
   keyframes?: TextKeyframe[];
   motionTrackAttachment?: MotionTrackAttachment;
+  /** Stage 4 (optional): per-text look on top of the style preset. Absent = preset look. */
+  style?: TextStyleSettings;
+}
+
+/**
+ * Optional per-text styling (Stage 4). Every field is optional; a missing field keeps the
+ * preset's own look. Sizes are reference pixels at 720 px frame width, like fontSize.
+ */
+export interface TextStyleSettings {
+  bold?: boolean;
+  outlineWidth?: number; // 0 to 12 (0 = preset default)
+  outlineColor?: string; // #rrggbb
+  shadow?: number; // 0 to 100 (drop shadow strength)
+  shadowColor?: string;
+  glow?: number; // 0 to 100
+  glowColor?: string;
+  backgroundColor?: string; // box behind the text
+  backgroundOpacity?: number; // 0 to 100
+  letterSpacing?: number; // -5 to 30
+  lineHeight?: number; // 80 to 200 (% of the preset's line spacing)
+  rotation?: number; // -180 to 180 (deg, added to animation/keyframe rotation)
 }
 
 export type BuiltinTrackId =
