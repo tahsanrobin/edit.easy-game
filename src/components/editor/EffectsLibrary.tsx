@@ -304,7 +304,7 @@ export const EffectsLibrary: React.FC<EffectsLibraryProps> = ({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-2 border-t border-white/[0.06]">
+            <div className="shrink-0 px-4 pt-2 pb-[calc(0.75rem+var(--app-safe-bottom))] flex gap-2 border-t border-white/[0.06]">
               {selected.entry.kind !== 'layer' && isEffectActiveOnClip(selected.entry, targetClip) && (
                 <button type="button" onClick={remove} className="min-h-[46px] px-3 rounded-xl bg-rose-600/20 border border-rose-400/40 text-[13px] font-semibold text-rose-100">
                   Remove
@@ -387,7 +387,7 @@ export const EffectsLibrary: React.FC<EffectsLibraryProps> = ({
               </p>
             )}
 
-            <div className="flex-1 overflow-y-auto px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="flex-1 overflow-y-auto px-4 pt-2 pb-[calc(1rem+var(--app-safe-bottom))]">
               {results.length === 0 ? (
                 <p className="py-10 text-center text-sm text-[#a39bc0]">
                   {tab === 'favorites' && !query ? 'No favorites yet. Tap the star on an effect to keep it here.' : 'No effects match your search.'}

@@ -179,7 +179,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       />
 
       {/* Top bar: brand chip + default canvas ratio */}
-      <header className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2">
+      <header className="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-[max(0.9rem,var(--app-safe-top))] pb-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => scrollToSection('home-top', 'edit')}
@@ -229,7 +229,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       <main
         id="home-top"
-        className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-2 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-12 space-y-7"
+        className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-2 pb-[calc(5.5rem+var(--app-safe-bottom))] md:pb-12 space-y-7"
       >
         {storageNotice && (
           <div
@@ -541,7 +541,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom navigation (phones) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 pb-[env(safe-area-inset-bottom)] bg-[#0b0913]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-4"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 pb-[var(--app-safe-bottom)] bg-[#0b0913]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-4"
       >
         {([
           { id: 'edit', label: 'Edit', icon: Scissors, onClick: () => scrollToSection('home-top', 'edit') },
@@ -571,7 +571,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Delete confirmation: deleting also removes this project's imported media from browser storage */}
       {pendingDelete && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-3 pt-[max(0.75rem,var(--app-safe-top))] sm:p-6"
           onClick={() => setPendingDelete(null)}
         >
           <div
@@ -580,7 +580,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             aria-labelledby="delete-project-title"
             aria-describedby="delete-project-desc"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl bg-[#100c1c] border border-white/10 shadow-[0_0_44px_rgba(139,92,246,0.22)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5"
+            className="w-full max-w-sm rounded-2xl bg-[#100c1c] border border-white/10 shadow-[0_0_44px_rgba(139,92,246,0.22)] p-5 pb-[max(1.25rem,var(--app-safe-bottom))] sm:pb-5"
           >
             <div className="flex items-start gap-3">
               <span className="w-10 h-10 shrink-0 rounded-xl bg-rose-500/12 border border-rose-400/30 flex items-center justify-center">

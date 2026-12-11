@@ -13,7 +13,7 @@ import { cleanupStaleExportFiles } from '../services/export/exportStorage';
 import { formatTimecode } from '../services/videoCompositor';
 
 /** Shown in About. Keep in step with the GitHub release tag. */
-export const APP_VERSION_LABEL = '0.4.0-beta';
+export const APP_VERSION_LABEL = '0.4.1-beta';
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -150,7 +150,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
       className="fixed inset-0 z-50 bg-[#08070d] text-[#f4f1ff] flex flex-col"
     >
-      <header className="shrink-0 max-w-2xl w-full mx-auto px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 flex items-center gap-2">
+      <header className="shrink-0 max-w-2xl w-full mx-auto px-3 sm:px-6 pt-[max(0.75rem,var(--app-safe-top))] pb-2 flex items-center gap-2">
         <button
           type="button"
           onClick={onClose}
@@ -163,7 +163,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </header>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-2xl w-full mx-auto px-4 sm:px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-4">
+        <div className="max-w-2xl w-full mx-auto px-4 sm:px-6 pb-[calc(2rem+var(--app-safe-bottom))] space-y-4">
           {saveWarning && (
             <p role="alert" className="rounded-xl bg-amber-500/12 border border-amber-400/40 px-3 py-2 text-xs text-amber-100">
               {saveWarning}

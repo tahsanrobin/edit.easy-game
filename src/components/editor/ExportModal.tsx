@@ -1176,7 +1176,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       .replace(/^_|_$/g, '') || 'edit_easygame_export';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)] sm:p-4">
       <div className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto studio-scroll rounded-t-3xl sm:rounded-3xl bg-[#110d1c] border border-white/12 p-5 sm:p-6 space-y-5 shadow-[0_0_50px_rgba(139,92,246,0.25)]">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">

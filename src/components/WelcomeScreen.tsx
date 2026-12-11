@@ -35,7 +35,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinueAsGuest 
       className="fixed inset-0 z-[60] bg-[#08070d] text-[#f4f1ff] flex flex-col overflow-y-auto"
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-gradient-to-b from-violet-700/35 via-violet-900/10 to-transparent" />
-      <div className="relative flex-1 max-w-md w-full mx-auto px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col">
+      <div className="relative flex-1 max-w-md w-full mx-auto px-6 pt-[max(3rem,var(--app-safe-top))] pb-[max(2rem,var(--app-safe-bottom))] flex flex-col">
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-5">
           <img src={ASSET_IMAGES.logo} alt="" referrerPolicy="no-referrer" className="w-20 h-20 rounded-[22px] object-cover shadow-[0_14px_40px_rgba(124,58,237,0.45)]" />
           <div className="space-y-2">

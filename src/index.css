@@ -5,6 +5,14 @@
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    /*
+     * Space taken by the phone's status bar (top) and navigation/gesture bar (bottom).
+     * Android draws apps edge-to-edge, so the app must keep its own controls out of these.
+     * env() is the browser's value; --safe-area-inset-* is the same value injected by
+     * Capacitor (SystemBars insetsHandling 'css'), used in case a WebView reports env() as 0.
+     */
+    --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+    --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
   }
 
   html,

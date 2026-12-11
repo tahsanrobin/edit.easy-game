@@ -2241,7 +2241,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-[#08070d] text-[#f4f1ff] flex flex-col relative">
+    <div className="h-[100dvh] w-full overflow-hidden bg-[#08070d] text-[#f4f1ff] flex flex-col relative pt-[var(--app-safe-top)]">
       <input
         ref={mediaFileInputRef}
         type="file"
@@ -2627,7 +2627,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         <div
           className={`${
             isToolSheetOpen
-              ? 'fixed inset-x-0 bottom-0 z-50 h-[62dvh] flex rounded-t-2xl border-t border-white/10 bg-[#0b0914] shadow-[0_-16px_40px_rgba(0,0,0,0.6)]'
+              ? 'fixed inset-x-0 bottom-0 z-50 h-[62dvh] pb-[var(--app-safe-bottom)] flex rounded-t-2xl border-t border-white/10 bg-[#0b0914] shadow-[0_-16px_40px_rgba(0,0,0,0.6)]'
               : 'hidden'
           } lg:static lg:z-auto lg:h-auto lg:flex lg:rounded-none lg:shadow-none lg:border-t-0 lg:border-l lg:col-span-5 xl:col-span-4 min-h-0 border-white/8 overflow-hidden flex-col`}
         >
@@ -2765,7 +2765,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       {/* Phones: CapCut-style bottom tool bar */}
       <nav
         aria-label="Editing tools"
-        className="lg:hidden shrink-0 bg-[#08070d] border-t border-white/[0.07] pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden shrink-0 bg-[#08070d] border-t border-white/[0.07] pb-[var(--app-safe-bottom)]"
       >
         <div className="flex overflow-x-auto studio-scroll px-1">
           {MOBILE_TOOLS.map((tool) => {
