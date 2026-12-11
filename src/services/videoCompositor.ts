@@ -39,7 +39,8 @@ import { applyKeyframeEasing } from './keyframeEasing';
 import { resolveVfxLayerAt } from './vfxKeyframes';
 import { getClipEditState, getClipMediaTime, hasCrop, isFreezeFrame } from './clipEditTools';
 import { evaluateTextAnimation } from './textAnimation';
-import { glowBlur as textStyleGlowBlur, hexToRgba, resolveTextStyle, shadowGeometry } from './textStyle';
+import { glowBlur as textStyleGlowBlur, hexToRgba, resolveTextStyle, shadowGeometry, type ResolvedTextStyle } from './textStyle';
+import { textFontCss } from '../data/textFonts';
 import {
   computeTrackSpansLocal,
   getClipDurationSafe as sharedGetClipDuration,
@@ -1484,6 +1485,25 @@ function applyTextGlow(ctx: CanvasRenderingContext2D, color: string, blur: numbe
   ctx.shadowBlur = Math.max(0, blur);
 }
 
+/**
+ * Canvas font for a text: the picked font (text style), else the preset's own font. With no
+ * style this is exactly the font string the presets always used. pxSize is the text's size at
+ * this frame width; killfeed draws at 80 % of it.
+ */
+export function textOverlayFontCss(
+  overlay: TextOverlay,
+  pxSize: number,
+  ts: ResolvedTextStyle | null = resolveTextStyle(overlay.style, overlay.stylePreset)
+): string {
+  const size = overlay.stylePreset === 'killfeed' ? Math.round(pxSize * 0.8) : pxSize;
+  if (ts?.font) return textFontCss(ts.font, size, ts.bold);
+  const weight = (presetWeight: number) => (ts?.bold ? 800 : presetWeight);
+  if (overlay.stylePreset === 'manga') return `${weight(800)} ${size}px "Outfit", sans-serif`;
+  if (overlay.stylePreset === 'neon') return `${weight(700)} ${size}px "Outfit", sans-serif`;
+  if (overlay.stylePreset === 'killfeed') return `${weight(700)} ${size}px "JetBrains Mono", monospace`;
+  return `${weight(600)} ${size}px "Plus Jakarta Sans", sans-serif`;
+}
+
 /** Where a text sits on the frame, for touch editing in the preview. Canvas pixels. */
 export interface TextOverlayLayout {
   /** Anchor point (the point the text is drawn around), after animation offsets. */
@@ -1541,27 +1561,22 @@ export function getTextOverlayLayout(
 
   const ts = resolveTextStyle(overlay.style, overlay.stylePreset);
   const lhScale = ts ? ts.lineHeight / 100 : 1;
-  const weight = (presetWeight: number) => (ts?.bold ? 800 : presetWeight);
-  let font: string;
+  const font = textOverlayFontCss(overlay, pxSize, ts);
   let lineH: number;
   let padRef = 18;
   let extraH = pxSize * 0.35;
   let text = overlay.text;
   if (overlay.stylePreset === 'manga') {
     text = text.toUpperCase();
-    font = `${weight(800)} ${pxSize}px "Outfit", sans-serif`;
     lineH = pxSize * 1.18 * lhScale;
   } else if (overlay.stylePreset === 'neon') {
-    font = `${weight(700)} ${pxSize}px "Outfit", sans-serif`;
     lineH = pxSize * 1.18 * lhScale;
   } else if (overlay.stylePreset === 'killfeed') {
     const kfSize = Math.round(pxSize * 0.8);
-    font = `${weight(700)} ${kfSize}px "JetBrains Mono", monospace`;
     lineH = kfSize * 1.3 * lhScale;
     padRef = 20;
     extraH = kfSize * 0.45;
   } else {
-    font = `${weight(600)} ${pxSize}px "Plus Jakarta Sans", sans-serif`;
     lineH = pxSize * 1.24 * lhScale;
   }
 
@@ -1643,7 +1658,7 @@ export function drawTextOverlay(
   // what it did before (the legacy drawing test checks this).
   const ts = resolveTextStyle(overlay.style, overlay.stylePreset);
   const lhScale = ts ? ts.lineHeight / 100 : 1;
-  const weight = (presetWeight: number) => (ts?.bold ? 800 : presetWeight);
+  const fontCss = textOverlayFontCss(overlay, pxSize, ts);
 
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -1733,7 +1748,7 @@ export function drawTextOverlay(
 
   if (overlay.stylePreset === 'manga') {
     const txt = visibleText.toUpperCase();
-    ctx.font = `${weight(800)} ${pxSize}px "Outfit", sans-serif`;
+    ctx.font = fontCss;
     const lines = wrapTextLines(ctx, txt, maxLineWidth);
     const lineH = pxSize * 1.18 * lhScale;
     const startY = -((lines.length - 1) * lineH) / 2;
@@ -1757,7 +1772,7 @@ export function drawTextOverlay(
     });
   } else if (overlay.stylePreset === 'neon') {
     const pulseBlur = glowBlur !== null ? glowBlur / scaleFactor : 22;
-    ctx.font = `${weight(700)} ${pxSize}px "Outfit", sans-serif`;
+    ctx.font = fontCss;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
     const lineH = pxSize * 1.18 * lhScale;
     const startY = -((lines.length - 1) * lineH) / 2;
@@ -1776,7 +1791,7 @@ export function drawTextOverlay(
     });
   } else if (overlay.stylePreset === 'killfeed') {
     const kfSize = Math.round(pxSize * 0.8);
-    ctx.font = `${weight(700)} ${kfSize}px "JetBrains Mono", monospace`;
+    ctx.font = fontCss;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
     const lineH = kfSize * 1.3 * lhScale;
     const kfBox = boxFill('rgba(14, 11, 24, 0.86)');
@@ -1793,7 +1808,7 @@ export function drawTextOverlay(
       ctx.fillText(line, 0, ly);
     });
   } else {
-    ctx.font = `${weight(600)} ${pxSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = fontCss;
     const lines = wrapTextLines(ctx, visibleText, maxLineWidth);
     const lineH = pxSize * 1.24 * lhScale;
     const subBox = boxFill('rgba(8, 7, 13, 0.72)');

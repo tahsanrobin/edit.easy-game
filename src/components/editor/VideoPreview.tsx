@@ -30,6 +30,7 @@ import {
 } from '../../services/videoCompositor';
 import { rgbToHexColor } from '../../services/compositingEngine';
 import { TextTransformLayer } from './TextTransformLayer';
+import { ensureTextFontsLoaded } from '../../services/fontLoader';
 import {
   evaluateMotionTrackPoint,
   sortMotionTrackPoints,
@@ -196,6 +197,20 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
       }
     };
   }, [mediaCache]);
+
+  // A canvas draws with the fallback font until a font has loaded: load the texts' fonts and
+  // redraw whenever any font finishes loading.
+  useEffect(() => {
+    void ensureTextFontsLoaded(textOverlays);
+  }, [textOverlays]);
+  useEffect(() => {
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    if (!fonts) return;
+    const onFontsLoaded = () => scheduleCanvasRedraw();
+    fonts.addEventListener('loadingdone', onFontsLoaded);
+    return () => fonts.removeEventListener('loadingdone', onFontsLoaded);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

@@ -5,6 +5,7 @@
  * limits, defaults and helpers here so both agree on ranges.
  */
 import type { TextStylePreset, TextStyleSettings } from '../types/editor';
+import { getTextFont, type TextFontDef } from '../data/textFonts';
 
 export const TEXT_STYLE_LIMITS = {
   outlineWidth: { min: 0, max: 12 },
@@ -42,6 +43,8 @@ export interface ResolvedTextStyle {
   letterSpacing: number;
   lineHeight: number;
   rotation: number;
+  /** Picked font, or null for the preset's own font (also when the id is unknown). */
+  font: TextFontDef | null;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -84,6 +87,7 @@ export function resolveTextStyle(
     letterSpacing: num(style.letterSpacing, 'letterSpacing', 0),
     lineHeight: num(style.lineHeight, 'lineHeight', 100),
     rotation: num(style.rotation, 'rotation', 0),
+    font: getTextFont(style.font) ?? null,
   };
 }
 

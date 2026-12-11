@@ -55,6 +55,7 @@ import {
 } from '../../services/export/downloadDelivery';
 import { Capacitor } from '@capacitor/core';
 import { saveFileNatively } from '../../services/export/nativeSave';
+import { ensureTextFontsLoaded } from '../../services/fontLoader';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -862,6 +863,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     void fileReleaser.releaseNow();
     downloadFileRef.current = null;
     setDownloadNote(null);
+
+    // Text fonts must be loaded before the first frame, or early frames use the fallback font.
+    await ensureTextFontsLoaded(textOverlays);
 
     // Frame-accurate engine first (480p/720p/1080p). It hands over to the old engine below only when
     // this browser or device cannot do frame-by-frame export for this setting.

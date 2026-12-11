@@ -30,7 +30,56 @@ export const TEXT_MOTION_DEFAULT_DURATION: Record<Exclude<TextMotionType, 'none'
   slide_right: 0.32,
   rotate: 0.45,
   bounce: 0.6,
+  spin: 0.6,
+  stamp: 0.3,
+  swing: 0.8,
+  flicker: 0.6,
 };
+
+/** Choices for the In / Out pickers (an Out plays its In in reverse). */
+export const TEXT_MOTION_OPTIONS: ReadonlyArray<{ id: TextMotionType; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'zoom', label: 'Zoom' },
+  { id: 'stamp', label: 'Stamp' },
+  { id: 'slide_up', label: 'Slide up' },
+  { id: 'slide_down', label: 'Slide down' },
+  { id: 'slide_left', label: 'Slide left' },
+  { id: 'slide_right', label: 'Slide right' },
+  { id: 'bounce', label: 'Bounce' },
+  { id: 'rotate', label: 'Rotate' },
+  { id: 'spin', label: 'Spin' },
+  { id: 'swing', label: 'Swing' },
+  { id: 'flicker', label: 'Flicker' },
+  { id: 'typewriter', label: 'Typewriter' },
+];
+
+/** Choices for the Loop picker (runs the whole time the text is on screen). */
+export const TEXT_LOOP_OPTIONS: ReadonlyArray<{ id: TextLoopAnimationType; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'glow_pulse', label: 'Glow pulse' },
+  { id: 'float', label: 'Float' },
+  { id: 'pulse', label: 'Pulse' },
+  { id: 'shake', label: 'Shake' },
+  { id: 'wiggle', label: 'Wiggle' },
+  { id: 'flicker', label: 'Flicker' },
+];
+
+/** Loop strengths, in pixels of a 720-wide frame / degrees / fractions. */
+export const TEXT_LOOP_FLOAT_REF_PX = 6;
+export const TEXT_LOOP_PULSE_SCALE = 0.06;
+export const TEXT_LOOP_SHAKE_REF_PX = 2;
+export const TEXT_LOOP_WIGGLE_DEG = 6;
+
+/** Flicker pattern for the In/Out flicker: mostly off early, settling on. */
+const FLICKER_STEPS = [0, 0.8, 0, 0, 1, 0.2, 1, 0.5, 1, 1];
+
+/** Repeatable 0..1 value per step (same every time, so preview and export match). */
+function stepNoise(step: number): number {
+  const x = Math.sin(step * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}
 
 /** Shortest divisor for progress, as in the original fade (avoids jumps on very short text). */
 const MIN_PHASE_DIVISOR_SEC = 0.05;
@@ -206,6 +255,26 @@ export function motionAt(type: TextMotionType, p: number): MotionPart {
     case 'typewriter':
       part.revealRatio = t;
       break;
+    case 'spin': {
+      const e = 1 - Math.pow(1 - t, 3);
+      part.rotationDeg = -(1 - e) * 360;
+      part.scale = 0.2 + 0.8 * e;
+      part.alpha = clamp01(t * 3);
+      break;
+    }
+    case 'stamp':
+      // Slams down from big, slightly undershoots, then settles.
+      part.scale = t < 0.75 ? 2.4 - (t / 0.75) * 1.46 : 0.94 + ((t - 0.75) / 0.25) * 0.06;
+      part.alpha = clamp01(t * 4);
+      break;
+    case 'swing':
+      // Damped pendulum around the text's centre.
+      part.rotationDeg = 30 * (1 - t) * Math.cos(t * Math.PI * 3);
+      part.alpha = clamp01(t * 4);
+      break;
+    case 'flicker':
+      part.alpha = t >= 1 ? 1 : FLICKER_STEPS[Math.min(FLICKER_STEPS.length - 1, Math.floor(t * FLICKER_STEPS.length))];
+      break;
     case 'none':
     default:
       break;
@@ -302,6 +371,41 @@ export function phaseProgress(secondsIntoPhase: number, duration: number): numbe
   return secondsIntoPhase / Math.max(MIN_PHASE_DIVISOR_SEC, duration);
 }
 
+/**
+ * Movement of a looping animation `elapsed` seconds after the text appeared. 'none' and
+ * 'glow_pulse' return the neutral values (glow is handled separately), so older texts are unchanged.
+ */
+export function loopMotionAt(
+  loop: TextLoopAnimationType,
+  elapsed: number
+): { alpha: number; scale: number; rotationDeg: number; dx: number; dy: number } {
+  const out = { alpha: 1, scale: 1, rotationDeg: 0, dx: 0, dy: 0 };
+  const e = Math.max(0, elapsed);
+  switch (loop) {
+    case 'float':
+      out.dy = Math.sin(e * Math.PI) * TEXT_LOOP_FLOAT_REF_PX;
+      break;
+    case 'pulse':
+      out.scale = 1 + TEXT_LOOP_PULSE_SCALE * Math.sin(e * Math.PI * 2 * 1.2);
+      break;
+    case 'shake':
+      out.dx = (Math.sin(e * 47) + Math.sin(e * 31.7)) * TEXT_LOOP_SHAKE_REF_PX;
+      out.dy = (Math.sin(e * 53.3) + Math.cos(e * 29.1)) * TEXT_LOOP_SHAKE_REF_PX;
+      break;
+    case 'wiggle':
+      out.rotationDeg = Math.sin(e * Math.PI * 2 * 1.4) * TEXT_LOOP_WIGGLE_DEG;
+      break;
+    case 'flicker': {
+      const n = stepNoise(Math.floor(e * 15));
+      out.alpha = n < 0.12 ? 0.25 : n < 0.2 ? 0.6 : 1;
+      break;
+    }
+    default:
+      break;
+  }
+  return out;
+}
+
 /** Everything drawTextOverlay needs to animate `overlay` at timeline time `currentTime`. */
 export function evaluateTextAnimation(overlay: TextOverlay, currentTime: number): TextAnimationState {
   const elapsed = Math.max(0, currentTime - overlay.startTime);
@@ -322,12 +426,13 @@ export function evaluateTextAnimation(overlay: TextOverlay, currentTime: number)
   // When no keyframes are set, the keyframe factors are exactly 1 / 0 so nothing changes.
   const kfAlpha = kf.hasKeyframes ? kf.opacity / 100 : 1;
   const kfScale = kf.hasKeyframes ? kf.scale / 100 : 1;
+  const lp = loopMotionAt(loop, elapsed);
   return {
-    alpha: inPart.alpha * outPart.alpha * kfAlpha,
-    scale: inPart.scale * outPart.scale * kfScale,
-    rotationDeg: inPart.rotationDeg + outPart.rotationDeg + kf.rotation,
-    offsetRefX: inPart.dx + outPart.dx,
-    offsetRefY: inPart.dy + outPart.dy,
+    alpha: inPart.alpha * outPart.alpha * kfAlpha * lp.alpha,
+    scale: inPart.scale * outPart.scale * kfScale * lp.scale,
+    rotationDeg: inPart.rotationDeg + outPart.rotationDeg + kf.rotation + lp.rotationDeg,
+    offsetRefX: inPart.dx + outPart.dx + lp.dx,
+    offsetRefY: inPart.dy + outPart.dy + lp.dy,
     offsetPctX: kf.positionX,
     offsetPctY: kf.positionY,
     visibleChars,

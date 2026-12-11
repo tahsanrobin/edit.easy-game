@@ -26,6 +26,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Download,
   Volume2,
   VolumeX,
   Wand2,
@@ -45,7 +46,6 @@ import type {
   SelectedItem,
   StickerOverlay,
   StickerPresetId,
-  TextAnimationType,
   TextOverlay,
   TextStylePreset,
   TextTrackId,
@@ -92,6 +92,7 @@ import {
 import { ColorGradingStudio } from './ColorGradingStudio';
 import { VfxKeyframePanel } from './VfxKeyframePanel';
 import TextStylePanel from './TextStylePanel';
+import TextAnimationPanel from './TextAnimationPanel';
 import { hasVfxKeyframes, upsertVfxKeyframe, vfxValuesAt } from '../../services/vfxKeyframes';
 import { MotionTrackingStudio } from './MotionTrackingStudio';
 import {
@@ -119,6 +120,8 @@ interface ToolInspectorProps {
   currentTime: number;
   totalDuration: number;
   onSeek: (time: number) => void;
+  /** Jump to a time and start playing (animation previews). */
+  onPreviewFrom?: (time: number) => void;
   onUpdateClip: (clipId: string, patch: Partial<VideoClip>) => void;
   onUpsertKeyframe: (clipId: string, keyframe: ClipKeyframe) => void;
   onDeleteKeyframe: (clipId: string, keyframeId: string) => void;
@@ -179,6 +182,8 @@ interface ToolInspectorProps {
   onDeleteVfxLayer: (id: string) => void;
   onAddTextOverlay: () => void;
   onImportSubtitles?: (overlays: TextOverlay[], fileName: string) => void;
+  /** Save all texts as an .srt subtitle file. */
+  onExportSubtitles?: () => void;
   onUpdateTextOverlay: (id: string, patch: Partial<TextOverlay>) => void;
   onDeleteTextOverlay: (id: string) => void;
   onAddBuiltinAudio: (trackId: BuiltinTrackId, targetTrack: AudioTrackId) => void;
@@ -251,6 +256,8 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   currentTime,
   totalDuration,
   onSeek,
+  onPreviewFrom,
+  onExportSubtitles,
   onUpdateClip,
   onUpsertKeyframe,
   onDeleteKeyframe,
@@ -2347,6 +2354,17 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     <span>Import .SRT/.VTT</span>
                   </button>
                 )}
+                {onExportSubtitles && textOverlays.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onExportSubtitles}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#1b152d] hover:bg-[#251d3d] border border-violet-500/40 text-xs font-semibold text-violet-200 flex items-center gap-1.5"
+                    title="Save all texts as an .SRT subtitle file"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export .SRT</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onAddTextOverlay}
@@ -2428,36 +2446,11 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <span className="block text-xs text-[#b5add1] mb-1.5">Text Animation</span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'none', label: 'None' },
-                        { id: 'fade', label: 'Fade' },
-                        { id: 'pop', label: 'Pop' },
-                        { id: 'slide_up', label: 'Slide Up' },
-                        { id: 'typewriter', label: 'Typewriter' },
-                        { id: 'glow_pulse', label: 'Glow Pulse' },
-                      ] as Array<{ id: TextAnimationType; label: string }>
-                    ).map((anim) => (
-                      <button
-                        key={anim.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateTextOverlay(selectedText.id, { animation: anim.id })
-                        }
-                        className={`min-h-[36px] rounded-lg text-[11px] font-semibold transition-colors ${
-                          (selectedText.animation ?? 'none') === anim.id
-                            ? 'bg-violet-600 text-white'
-                            : 'bg-[#08070d] border border-white/10 text-[#b5add1]'
-                        }`}
-                      >
-                        {anim.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <TextAnimationPanel
+                  text={selectedText}
+                  onUpdate={(patch) => onUpdateTextOverlay(selectedText.id, patch)}
+                  onPreviewFrom={onPreviewFrom}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

@@ -128,6 +128,8 @@ import { EffectsLibrary } from './editor/EffectsLibrary';
 import { AnimatePresence } from 'motion/react';
 import { loadEffectFavorites, toggleEffectFavorite } from '../services/effectRegistry';
 import { applyEffectDraft, buildVfxLayer, type EffectDraft } from '../services/effectPreview';
+import { buildSrt, subtitleFileName, textOverlaysToCues } from '../services/subtitleExport';
+import { saveUserFile } from '../services/export/saveFile';
 
 const MOBILE_TOOLS: Array<{ id: EditorToolTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'trim', label: 'Edit', icon: Scissors },
@@ -1570,6 +1572,20 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     [project.textOverlays]
   );
 
+  const handleExportSubtitles = async () => {
+    // Flattened timeline: texts inside compound clips are included at their real times.
+    const cues = textOverlaysToCues(resolvedTimeline.textOverlays, { timelineEnd: totalDuration });
+    if (cues.length === 0) {
+      showToast('There is no text on the timeline to export.');
+      return;
+    }
+    const fileName = subtitleFileName(project.title, 'srt');
+    // The BOM tells Windows players the file is UTF-8 (the importer skips it).
+    const blob = new Blob(['\uFEFF' + buildSrt(cues)], { type: 'application/x-subrip' });
+    const result = await saveUserFile(blob, fileName, 'subtitle file');
+    showToast(result.ok ? `${result.message} (${cues.length} captions)` : result.message, 3500);
+  };
+
   const handleUpdateTextOverlay = (id: string, patch: Partial<TextOverlay>) => {
     const target = project.textOverlays.find((t) => t.id === id);
     if (!target || !guardTrackUnlocked(target.track ?? 'T1')) return;
@@ -2686,6 +2702,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setIsPlaying(false);
               setCurrentTime(t);
             }}
+            onPreviewFrom={(t) => {
+              audioEngine.unlockAudio();
+              setCurrentTime(t);
+              setIsPlaying(true);
+            }}
             onUpdateClip={handleUpdateClip}
             onFreezeFrameAtPlayhead={handleFreezeFrameAtPlayhead}
             onUpsertKeyframe={handleUpsertKeyframe}
@@ -2729,6 +2750,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onDeleteVfxLayer={handleDeleteVfxLayer}
             onAddTextOverlay={handleAddTextOverlay}
             onImportSubtitles={handleImportSubtitles}
+            onExportSubtitles={() => void handleExportSubtitles()}
             onUpdateTextOverlay={handleUpdateTextOverlay}
             onDeleteTextOverlay={handleDeleteTextOverlay}
             onAddBuiltinAudio={handleAddBuiltinAudio}

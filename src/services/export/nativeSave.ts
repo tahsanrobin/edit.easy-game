@@ -55,7 +55,9 @@ export async function saveFileNatively(
   fsApi: NativeFileApi,
   shareApi: NativeShareApi,
   chunkBytes: number = NATIVE_SAVE_CHUNK_BYTES,
-  onProgress?: (fraction: number) => void
+  onProgress?: (fraction: number) => void,
+  /** What the file is, for the messages (`video`, `subtitle file`). */
+  noun = 'video'
 ): Promise<NativeSaveOutcome> {
   const path = `exports/${safeNativeFileName(filename)}`;
   let uri: string;
@@ -86,14 +88,14 @@ export async function saveFileNatively(
     return {
       kind: 'error',
       message: /space|full|ENOSPC/i.test(msg)
-        ? 'Not enough free space on the phone to save this video. Free some space and tap Save again.'
-        : 'The video could not be saved on this phone. Please try again.',
+        ? `Not enough free space on the phone to save this ${noun}. Free some space and tap Save again.`
+        : `The ${noun} could not be saved on this phone. Please try again.`,
     };
   }
 
   try {
-    await shareApi.share({ title: filename, dialogTitle: 'Save or share your video', files: [uri] });
-    return { kind: 'shared', message: 'Choose where to save the video (Files, Photos, Drive…).' };
+    await shareApi.share({ title: filename, dialogTitle: `Save or share your ${noun}`, files: [uri] });
+    return { kind: 'shared', message: `Choose where to save the ${noun} (Files, Photos, Drive…).` };
   } catch (err) {
     if (isShareCancel(err)) {
       return { kind: 'cancelled', message: 'Save cancelled. Tap Save / Share to choose again.' };

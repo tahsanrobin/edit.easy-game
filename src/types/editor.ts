@@ -386,7 +386,12 @@ export type TextMotionType =
   | 'slide_right'
   | 'rotate'
   | 'bounce'
-  | 'typewriter';
+  | 'typewriter'
+  // Stage 4 part 3
+  | 'spin'
+  | 'stamp'
+  | 'swing'
+  | 'flicker';
 
 export interface TextAnimationPhase {
   type: TextMotionType;
@@ -395,7 +400,7 @@ export interface TextAnimationPhase {
 }
 
 /** Effects that run for the whole time the text is on screen. */
-export type TextLoopAnimationType = 'none' | 'glow_pulse';
+export type TextLoopAnimationType = 'none' | 'glow_pulse' | 'float' | 'pulse' | 'shake' | 'wiggle' | 'flicker';
 
 /**
  * Transform keyframe for text. Same value ranges and easing as ClipKeyframe so the
@@ -456,6 +461,8 @@ export interface TextStyleSettings {
   letterSpacing?: number; // -5 to 30
   lineHeight?: number; // 80 to 200 (% of the preset's line spacing)
   rotation?: number; // -180 to 180 (deg, added to animation/keyframe rotation)
+  /** Font id from src/data/textFonts.ts; absent = the preset's own font. */
+  font?: string;
 }
 
 export type BuiltinTrackId =

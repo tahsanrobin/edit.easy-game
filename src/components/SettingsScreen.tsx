@@ -13,7 +13,7 @@ import { cleanupStaleExportFiles } from '../services/export/exportStorage';
 import { formatTimecode } from '../services/videoCompositor';
 
 /** Shown in About. Keep in step with the GitHub release tag. */
-export const APP_VERSION_LABEL = '0.4.2-beta';
+export const APP_VERSION_LABEL = '0.4.3-beta';
 
 interface SettingsScreenProps {
   settings: AppSettings;

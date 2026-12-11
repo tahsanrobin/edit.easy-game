@@ -11,6 +11,7 @@ import {
   patchTextStyle,
   presetBackground,
 } from '../../services/textStyle';
+import { TEXT_FONTS, getTextFont } from '../../data/textFonts';
 
 interface TextStylePanelProps {
   text: TextOverlay;
@@ -42,6 +43,8 @@ export default function TextStylePanel({ text, onChange }: TextStylePanelProps) 
 
       {open && (
         <div className="px-3 pb-3 space-y-3">
+          <FontPicker value={style.font} onChange={(font) => set({ font })} />
+
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -145,6 +148,64 @@ export default function TextStylePanel({ text, onChange }: TextStylePanelProps) 
         </div>
       )}
     </div>
+  );
+}
+
+/** Horizontal list of fonts, each shown in its own font. */
+function FontPicker({ value, onChange }: { value: string | undefined; onChange: (font: string | undefined) => void }) {
+  const current = getTextFont(value);
+  return (
+    <div className="space-y-1.5">
+      <span className="flex justify-between text-[11px]">
+        <span className="text-[#b5add1]">Font</span>
+        <span className="text-violet-300">{current?.label ?? 'Style default'}</span>
+      </span>
+      <div role="radiogroup" aria-label="Font" className="flex gap-2 overflow-x-auto studio-scroll pb-1 -mx-1 px-1">
+        <FontChip label="Default" selected={!current} onClick={() => onChange(undefined)} />
+        {TEXT_FONTS.map((font) => (
+          <FontChip
+            key={font.id}
+            label={font.label}
+            fontFamily={`"${font.family}", ${font.fallback}`}
+            fontWeight={font.weight}
+            selected={current?.id === font.id}
+            onClick={() => onChange(font.id)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FontChip({
+  label,
+  fontFamily,
+  fontWeight,
+  selected,
+  onClick,
+}: {
+  label: string;
+  fontFamily?: string;
+  fontWeight?: number;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={`Font ${label}`}
+      onClick={onClick}
+      className={`shrink-0 h-14 min-w-[72px] px-2.5 rounded-lg border flex flex-col items-center justify-center gap-0.5 ${
+        selected ? 'bg-violet-600/30 border-violet-400 text-white' : 'bg-white/5 border-white/10 text-[#d8d0f2]'
+      }`}
+    >
+      <span style={{ fontFamily, fontWeight }} className="text-[17px] leading-none">
+        Aa
+      </span>
+      <span className="text-[10px] leading-none text-[#b5add1] whitespace-nowrap">{label}</span>
+    </button>
   );
 }
 
