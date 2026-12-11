@@ -150,6 +150,20 @@ export interface VfxLayer {
   positionY: number; // 0 - 100 (%)
   speed: number; // 0.25 - 4.0
   motionTrackAttachment?: MotionTrackAttachment;
+  /**
+   * Optional strength animation. When present, intensity and opacity come from these keyframes
+   * (interpolated) instead of the two fields above. Older projects simply have none.
+   */
+  keyframes?: VfxKeyframe[];
+}
+
+export interface VfxKeyframe {
+  id: string;
+  time: number; // seconds from the layer's start (0 .. duration)
+  intensity: number; // 0 - 100
+  opacity: number; // 0 - 100
+  /** Curve used when moving INTO this keyframe from the previous one. */
+  easing?: KeyframeEasing;
 }
 
 export type KeyframeEasing = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';

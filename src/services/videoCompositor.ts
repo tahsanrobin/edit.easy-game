@@ -36,6 +36,7 @@ import {
 } from './compositingEngine';
 import { resolveAttachedOverlayPosition } from './motionTrackingEngine';
 import { applyKeyframeEasing } from './keyframeEasing';
+import { resolveVfxLayerAt } from './vfxKeyframes';
 import { getClipEditState, getClipMediaTime, hasCrop, isFreezeFrame } from './clipEditTools';
 import { evaluateTextAnimation } from './textAnimation';
 import {
@@ -2808,9 +2809,10 @@ function renderTimelineFrameImpl(
   }
 
   // Gather active VFX layers at currentTime
-  const activeVfx = vfxLayers.filter(
-    (l) => l.enabled && currentTime >= l.startTime && currentTime <= l.startTime + l.duration
-  );
+  const activeVfx = vfxLayers
+    .filter((l) => l.enabled && currentTime >= l.startTime && currentTime <= l.startTime + l.duration)
+    // Keyframed layers: intensity/opacity at this moment (unchanged layers pass straight through).
+    .map((l) => resolveVfxLayerAt(l, currentTime));
 
   // Check if any active Shake VFX layer needs camera transform around the scene
   let shakeTx = 0;

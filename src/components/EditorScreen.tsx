@@ -45,7 +45,6 @@ import {
   BUILTIN_AUDIO_TRACKS,
   DEFAULT_CHROMA_KEY,
   STICKER_PRESETS,
-  VFX_CATALOG,
 } from '../data/presets';
 import {
   computeClipSpans,
@@ -125,6 +124,10 @@ import { VideoPreview, type GradeCompareMode } from './editor/VideoPreview';
 import { TimelinePanel } from './editor/TimelinePanel';
 import { ToolInspector } from './editor/ToolInspector';
 import { ExportModal, type ExportCompleteInfo } from './editor/ExportModal';
+import { EffectsLibrary } from './editor/EffectsLibrary';
+import { AnimatePresence } from 'motion/react';
+import { loadEffectFavorites, toggleEffectFavorite } from '../services/effectRegistry';
+import { applyEffectDraft, buildVfxLayer, type EffectDraft } from '../services/effectPreview';
 
 const MOBILE_TOOLS: Array<{ id: EditorToolTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'trim', label: 'Edit', icon: Scissors },
@@ -205,6 +208,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     project.videoClips[0] ? { kind: 'video', id: project.videoClips[0].id } : null
   );
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isEffectsLibraryOpen, setIsEffectsLibraryOpen] = useState(false);
+  const [effectFavorites, setEffectFavorites] = useState<string[]>(() => loadEffectFavorites());
+  // Effect being tried in the Effects Library: drawn by the preview only, never saved.
+  const [effectDraft, setEffectDraft] = useState<EffectDraft | null>(null);
   const [undoStack, setUndoStack] = useState<Project[]>([]);
   const [redoStack, setRedoStack] = useState<Project[]>([]);
   const [justSaved, setJustSaved] = useState(false);
@@ -229,6 +236,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const [isTrackingPaused, setIsTrackingPaused] = useState(false);
 
   const resolvedTimeline = useMemo(() => resolveProjectTimeline(project), [project]);
+  const previewTimeline = useMemo(() => applyEffectDraft(resolvedTimeline, effectDraft), [resolvedTimeline, effectDraft]);
 
   const mediaFileInputRef = useRef<HTMLInputElement>(null);
   const relinkFileInputRef = useRef<HTMLInputElement>(null);
@@ -1465,23 +1473,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const handleAddVfxLayer = (type: VfxEffectType) => {
+    handleAddBuiltVfxLayer(buildVfxLayer(type, { currentTime, totalDuration }));
+  };
+
+  /** Adds a ready-made layer (from the Effects Library, with the settings chosen there). */
+  const handleAddBuiltVfxLayer = (layer: VfxLayer) => {
     // New layers go on FX1 (the default VFX track), so respect its lock like other add actions.
     if (!guardTrackUnlocked('FX1')) return;
-    const meta = VFX_CATALOG.find((v) => v.type === type);
-    const layer: VfxLayer = {
-      id: `vfx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      type,
-      name: meta?.label ?? type,
-      enabled: true,
-      startTime: Number(Math.min(Math.max(0, totalDuration - 0.5), currentTime).toFixed(1)),
-      duration: Math.min(3, Math.max(1.5, totalDuration || 3)),
-      intensity: 75,
-      opacity: 90,
-      size: meta?.defaultSize ?? 100,
-      positionX: 50,
-      positionY: 50,
-      speed: meta?.defaultSpeed ?? 1,
-    };
     commitChange((prev) => ({
       ...prev,
       vfxLayers: [...(prev.vfxLayers ?? []), layer],
@@ -2421,8 +2419,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         <div className="flex-1 min-h-0 overflow-hidden lg:col-span-7 xl:col-span-8 flex flex-col">
           <VideoPreview
             aspectRatio={project.aspectRatio}
-            clips={resolvedTimeline.videoClips}
-            vfxLayers={resolvedTimeline.vfxLayers}
+            clips={previewTimeline.videoClips}
+            vfxLayers={previewTimeline.vfxLayers}
             textOverlays={resolvedTimeline.textOverlays}
             motionTracks={resolvedTimeline.motionTracks}
             stickerOverlays={resolvedTimeline.stickerOverlays}
@@ -2467,7 +2465,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 mediaFileInputRef.current?.click();
                 return;
               }
-              openToolSheet(kind === 'vfx' ? 'anime' : kind);
+              if (kind === 'vfx') {
+                setIsEffectsLibraryOpen(true);
+                return;
+              }
+              openToolSheet(kind);
             }}
             clips={project.videoClips}
             vfxLayers={vfxLayers}
@@ -2704,6 +2706,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onSelectTransitionCut={handleSelectTransitionCut}
             onPreviewTransitionCut={handlePreviewTransitionCut}
             onAddVfxLayer={handleAddVfxLayer}
+            onOpenEffectsLibrary={() => setIsEffectsLibraryOpen(true)}
             onSelectVfxLayer={(id) => handleSelectItem({ kind: 'vfx', id })}
             onUpdateVfxLayer={handleUpdateVfxLayer}
             onDeleteVfxLayer={handleDeleteVfxLayer}
@@ -2787,6 +2790,28 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           })}
         </div>
       </nav>
+
+      <AnimatePresence>
+        {isEffectsLibraryOpen && (
+          <EffectsLibrary
+            key="effects-library"
+            targetClip={selectedClip}
+            favorites={effectFavorites}
+            onToggleFavorite={(id) => setEffectFavorites((prev) => toggleEffectFavorite(prev, id))}
+            currentTime={currentTime}
+            totalDuration={totalDuration}
+            isPlaying={isPlaying}
+            onTogglePlay={() => {
+              audioEngine.unlockAudio();
+              setIsPlaying((p) => !p);
+            }}
+            onDraftChange={setEffectDraft}
+            onAddLayer={handleAddBuiltVfxLayer}
+            onUpdateClip={handleUpdateClip}
+            onClose={() => setIsEffectsLibraryOpen(false)}
+          />
+        )}
+      </AnimatePresence>
 
       <ExportModal
         isOpen={isExportOpen}

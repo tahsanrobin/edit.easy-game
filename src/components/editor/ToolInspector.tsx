@@ -90,6 +90,8 @@ import {
   isClipEligibleForTransition,
 } from '../../services/transitionEngine';
 import { ColorGradingStudio } from './ColorGradingStudio';
+import { VfxKeyframePanel } from './VfxKeyframePanel';
+import { hasVfxKeyframes, upsertVfxKeyframe, vfxValuesAt } from '../../services/vfxKeyframes';
 import { MotionTrackingStudio } from './MotionTrackingStudio';
 import {
   VfxCompositingStudio,
@@ -169,6 +171,8 @@ interface ToolInspectorProps {
   onSelectTransitionCut?: (clipId: string, seekTime?: number) => void;
   onPreviewTransitionCut?: (clipId: string) => void;
   onAddVfxLayer: (type: VfxEffectType) => void;
+  /** Opens the searchable Effects Library sheet. */
+  onOpenEffectsLibrary?: () => void;
   onSelectVfxLayer: (id: string) => void;
   onUpdateVfxLayer: (id: string, patch: Partial<VfxLayer>) => void;
   onDeleteVfxLayer: (id: string) => void;
@@ -274,6 +278,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   onSelectTransitionCut,
   onPreviewTransitionCut,
   onAddVfxLayer,
+  onOpenEffectsLibrary,
   onSelectVfxLayer,
   onUpdateVfxLayer,
   onDeleteVfxLayer,
@@ -1781,6 +1786,20 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
               </div>
             ) : (
               <>
+            {onOpenEffectsLibrary && (
+              <button
+                type="button"
+                onClick={onOpenEffectsLibrary}
+                className="w-full min-h-[52px] px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-left flex items-center justify-between gap-3 shadow-[0_8px_24px_rgba(124,58,237,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <span>
+                  <span className="block text-sm font-bold">Browse all effects</span>
+                  <span className="block text-[11px] text-white/80">Search, categories and favorites</span>
+                </span>
+                <Sparkles className="w-5 h-5 shrink-0" />
+              </button>
+            )}
+
             {/* Stackable VFX Layers Section */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1892,22 +1911,39 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                     {selectedVfx.startTime.toFixed(1)}s – {(selectedVfx.startTime + selectedVfx.duration).toFixed(1)}s
                   </div>
 
+                  <VfxKeyframePanel
+                    layer={selectedVfx}
+                    currentTime={currentTime}
+                    onSeek={onSeek}
+                    onUpdateLayer={(patch) => onUpdateVfxLayer(selectedVfx.id, patch)}
+                  />
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <div className="flex justify-between text-[11px]">
                         <span className="text-[#b5add1]">Intensity</span>
                         <span className="font-mono-tabular text-violet-300">
-                          {selectedVfx.intensity}%
+                          {Math.round(vfxValuesAt(selectedVfx, currentTime - selectedVfx.startTime).intensity)}%
                         </span>
                       </div>
                       <input
                         type="range"
                         min={0}
                         max={100}
-                        value={selectedVfx.intensity}
-                        onChange={(e) =>
-                          onUpdateVfxLayer(selectedVfx.id, { intensity: Number(e.target.value) })
-                        }
+                        value={Math.round(vfxValuesAt(selectedVfx, currentTime - selectedVfx.startTime).intensity)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!hasVfxKeyframes(selectedVfx)) {
+                            onUpdateVfxLayer(selectedVfx.id, { intensity: v });
+                            return;
+                          }
+                          // Keyframed: the change becomes a keyframe at the playhead.
+                          const local = currentTime - selectedVfx.startTime;
+                          const now = vfxValuesAt(selectedVfx, local);
+                          onUpdateVfxLayer(selectedVfx.id, {
+                            keyframes: upsertVfxKeyframe(selectedVfx, local, { intensity: v, opacity: now.opacity }),
+                          });
+                        }}
                         className="w-full neon-range"
                       />
                     </div>
@@ -1916,17 +1952,26 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                       <div className="flex justify-between text-[11px]">
                         <span className="text-[#b5add1]">Opacity</span>
                         <span className="font-mono-tabular text-violet-300">
-                          {selectedVfx.opacity}%
+                          {Math.round(vfxValuesAt(selectedVfx, currentTime - selectedVfx.startTime).opacity)}%
                         </span>
                       </div>
                       <input
                         type="range"
                         min={0}
                         max={100}
-                        value={selectedVfx.opacity}
-                        onChange={(e) =>
-                          onUpdateVfxLayer(selectedVfx.id, { opacity: Number(e.target.value) })
-                        }
+                        value={Math.round(vfxValuesAt(selectedVfx, currentTime - selectedVfx.startTime).opacity)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!hasVfxKeyframes(selectedVfx)) {
+                            onUpdateVfxLayer(selectedVfx.id, { opacity: v });
+                            return;
+                          }
+                          const local = currentTime - selectedVfx.startTime;
+                          const now = vfxValuesAt(selectedVfx, local);
+                          onUpdateVfxLayer(selectedVfx.id, {
+                            keyframes: upsertVfxKeyframe(selectedVfx, local, { intensity: now.intensity, opacity: v }),
+                          });
+                        }}
                         className="w-full neon-range"
                       />
                     </div>
