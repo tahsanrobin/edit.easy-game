@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Check, Eye, Layers, Palette, Pause, Play, Search, Sparkles, Star, X } from 'lucide-react';
+import { ArrowLeft, Check, Eye, Pause, Play, Search, Star, X } from 'lucide-react';
 import type { VfxLayer, VideoClip } from '../../types/editor';
 import {
   EFFECT_CATEGORIES,
@@ -18,6 +18,7 @@ import {
   type EffectDraft,
   type EffectSettings,
 } from '../../services/effectPreview';
+import { EffectThumbnail } from './EffectThumbnail';
 
 interface EffectsLibraryProps {
   /** Clip that clip effects and filters apply to (the selected clip, or the first one). */
@@ -37,11 +38,6 @@ interface EffectsLibraryProps {
 }
 
 const KIND_LABEL: Record<EffectEntry['kind'], string> = { layer: 'Layer', clip: 'Clip effect', filter: 'Filter' };
-const KIND_ICON: Record<EffectEntry['kind'], React.ComponentType<{ className?: string }>> = {
-  layer: Layers,
-  clip: Sparkles,
-  filter: Palette,
-};
 
 function swatchBackground(color: string): string {
   return `radial-gradient(circle at 30% 30%, ${color}cc, transparent 60%), radial-gradient(circle at 75% 75%, ${color}66, transparent 55%), #14101f`;
@@ -223,7 +219,9 @@ export const EffectsLibrary: React.FC<EffectsLibraryProps> = ({
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              <span aria-hidden="true" className="w-10 h-10 shrink-0 rounded-xl" style={{ background: swatchBackground(selected.entry.swatch) }} />
+              <span aria-hidden="true" className="relative w-12 h-9 shrink-0 rounded-lg overflow-hidden" style={{ background: swatchBackground(selected.entry.swatch) }}>
+                <EffectThumbnail entry={selected.entry} className="absolute inset-0 w-full h-full" />
+              </span>
               <div className="min-w-0 flex-1">
                 <h2 id="effects-library-title" className="font-display text-[16px] font-bold text-white truncate">
                   {selected.entry.label}
@@ -395,7 +393,6 @@ export const EffectsLibrary: React.FC<EffectsLibraryProps> = ({
               ) : (
                 <ul className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2">
                   {results.map((entry) => {
-                    const Icon = KIND_ICON[entry.kind];
                     const active = isEffectActiveOnClip(entry, targetClip);
                     return (
                       <li key={entry.id} className="relative">
@@ -408,7 +405,7 @@ export const EffectsLibrary: React.FC<EffectsLibraryProps> = ({
                           }`}
                         >
                           <span aria-hidden="true" className="relative block w-full aspect-[4/3] rounded-xl overflow-hidden mb-2" style={{ background: swatchBackground(entry.swatch) }}>
-                            <Icon className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 text-white/90" />
+                            <EffectThumbnail entry={entry} className="absolute inset-0 w-full h-full" />
                             {active && (
                               <span className="absolute left-1.5 top-1.5 w-5 h-5 rounded-full bg-violet-500 flex items-center justify-center">
                                 <Check className="w-3 h-3 text-white" strokeWidth={3} />
