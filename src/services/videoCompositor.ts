@@ -22,6 +22,7 @@ import {
   FILTER_PRESETS,
 } from '../data/presets';
 import { audioEngine } from './audioEngine';
+import { applyFilmGrainToCanvas, applySharpenToCanvas, needsColorFinish } from './colorFinish';
 import {
   applyAdvancedColorGradeToCanvas,
   getReusableGradingBufferCanvas,
@@ -985,7 +986,7 @@ function getCssFilter(
     );
     const contrastVal = Math.max(
       0.2,
-      1 + grade.contrast * 0.007 + grade.sharpness * 0.0022
+      1 + grade.contrast * 0.007
     );
     const saturateVal = Math.max(0, 1 + grade.saturation * 0.01);
 
@@ -1069,14 +1070,8 @@ function applyPostColorGrading(
     ctx.restore();
   }
 
-  // Sharpness micro-edge crisp overlay
-  if (grade.sharpness > 5) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.fillStyle = `rgba(145, 130, 180, ${(grade.sharpness / 100) * 0.14})`;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
+  // Sharpness and film grain: see colorFinish.ts (applied in drawClipContent).
+
 
   // Vignette radial shadow
   if (grade.vignette > 1) {
@@ -1870,8 +1865,9 @@ function drawClipContent(
   const needsMask = hasActiveMask(evaluatedMask);
   const blendConfig = getClipBlendConfig(clip);
   const needsBlendSplit = blendConfig.blendMode !== 'normal' && blendConfig.intensityNorm < 0.995;
+  const needsFinish = !bypassColorGrade && needsColorFinish(grade);
   const needsScratchBuffer =
-    needsAdvancedGrade || needsChromaKey || needsMask || needsBlendSplit;
+    needsAdvancedGrade || needsChromaKey || needsMask || needsBlendSplit || needsFinish;
 
   const scratchCanvas = needsScratchBuffer
     ? getReusableGradingBufferCanvas(width, height)
@@ -2016,6 +2012,10 @@ function drawClipContent(
   if (scratchCanvas && scratchCtx) {
     if (needsAdvancedGrade) {
       applyAdvancedColorGradeToCanvas(scratchCanvas, grade);
+    }
+    if (needsFinish) {
+      applySharpenToCanvas(scratchCanvas, grade.sharpness);
+      applyFilmGrainToCanvas(scratchCanvas, grade.grain ?? 0, frozen ? 0 : clipLocalTime);
     }
     if (needsChromaKey) {
       applyChromaKeyToCanvas(scratchCanvas, clip.chromaKey);

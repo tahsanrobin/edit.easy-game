@@ -87,6 +87,7 @@ export const DEFAULT_COLOR_GRADE: ColorGradingSettings = {
   hue: 0,
   fade: 0,
   vignette: 0,
+  grain: 0,
 };
 
 export const DEFAULT_CHROMA_KEY: ChromaKeySettings = {

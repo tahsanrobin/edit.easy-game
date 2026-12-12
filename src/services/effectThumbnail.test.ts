@@ -46,3 +46,21 @@ test('only colour filters are still', async () => {
   const { isAnimatedPreview } = await import('./effectThumbnail.ts');
   for (const e of EFFECT_REGISTRY) assert.equal(isAnimatedPreview(e), e.kind !== 'filter', e.id);
 });
+
+test('transition previews cut from scene A to scene B with that transition, looping around the cut', async () => {
+  const { buildTransitionSample, TRANSITION_THUMB_CUT_SEC } = await import('./effectThumbnail.ts');
+  const { TRANSITION_PRESETS } = await import('../data/presets.ts');
+  for (const p of TRANSITION_PRESETS) {
+    const s = buildTransitionSample(p.id);
+    assert.equal(s.clips.length, 2, p.id);
+    const [a, b] = s.clips;
+    assert.equal(a.transitionIn, 'none');
+    assert.equal(b.transitionIn, p.id);
+    assert.notEqual(a.proceduralSceneId, b.proceduralSceneId, 'two different scenes');
+    assert.equal(a.trimEnd - a.trimStart, TRANSITION_THUMB_CUT_SEC);
+    assert.ok(s.startSec < TRANSITION_THUMB_CUT_SEC, 'starts before the cut');
+    const window = p.id === 'none' ? 0 : (p.defaultDuration ?? 0.4);
+    assert.ok(Math.abs(s.startSec + s.loopSec - (TRANSITION_THUMB_CUT_SEC + window + 0.6)) < 1e-9, `${p.id} ends after the transition`);
+    assert.ok(s.stillSec >= TRANSITION_THUMB_CUT_SEC && s.stillSec <= TRANSITION_THUMB_CUT_SEC + window, 'still frame mid-transition');
+  }
+});

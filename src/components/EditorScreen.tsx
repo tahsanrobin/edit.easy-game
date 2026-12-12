@@ -125,8 +125,10 @@ import { TimelinePanel } from './editor/TimelinePanel';
 import { ToolInspector } from './editor/ToolInspector';
 import { ExportModal, type ExportCompleteInfo } from './editor/ExportModal';
 import { EffectsLibrary } from './editor/EffectsLibrary';
+import { TransitionsLibrary } from './editor/TransitionsLibrary';
 import { AnimatePresence } from 'motion/react';
 import { loadEffectFavorites, toggleEffectFavorite } from '../services/effectRegistry';
+import { loadTransitionFavorites, toggleTransitionFavorite } from '../services/transitionRegistry';
 import { applyEffectDraft, buildVfxLayer, type EffectDraft } from '../services/effectPreview';
 import { buildSrt, subtitleFileName, textOverlaysToCues } from '../services/subtitleExport';
 import { saveUserFile } from '../services/export/saveFile';
@@ -212,6 +214,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isEffectsLibraryOpen, setIsEffectsLibraryOpen] = useState(false);
   const [effectFavorites, setEffectFavorites] = useState<string[]>(() => loadEffectFavorites());
+  const [isTransitionsLibraryOpen, setIsTransitionsLibraryOpen] = useState(false);
+  const [transitionFavorites, setTransitionFavorites] = useState<string[]>(() => loadTransitionFavorites());
   // Effect being tried in the Effects Library: drawn by the preview only, never saved.
   const [effectDraft, setEffectDraft] = useState<EffectDraft | null>(null);
   const [undoStack, setUndoStack] = useState<Project[]>([]);
@@ -2745,6 +2749,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onPreviewTransitionCut={handlePreviewTransitionCut}
             onAddVfxLayer={handleAddVfxLayer}
             onOpenEffectsLibrary={() => setIsEffectsLibraryOpen(true)}
+            onOpenTransitionsLibrary={() => setIsTransitionsLibraryOpen(true)}
             onSelectVfxLayer={(id) => handleSelectItem({ kind: 'vfx', id })}
             onUpdateVfxLayer={handleUpdateVfxLayer}
             onDeleteVfxLayer={handleDeleteVfxLayer}
@@ -2848,6 +2853,20 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             onAddLayer={handleAddBuiltVfxLayer}
             onUpdateClip={handleUpdateClip}
             onClose={() => setIsEffectsLibraryOpen(false)}
+          />
+        )}
+        {isTransitionsLibraryOpen && (
+          <TransitionsLibrary
+            key="transitions-library"
+            clips={project.videoClips}
+            selectedClip={selectedClip}
+            favorites={transitionFavorites}
+            onToggleFavorite={(id) => setTransitionFavorites((prev) => toggleTransitionFavorite(prev, id))}
+            onSelectCut={(clipId) => handleSelectTransitionCut(clipId)}
+            onUpdateClip={handleUpdateClip}
+            onApplyToAll={handleApplyTransitionToAll}
+            onPreviewCut={handlePreviewTransitionCut}
+            onClose={() => setIsTransitionsLibraryOpen(false)}
           />
         )}
       </AnimatePresence>

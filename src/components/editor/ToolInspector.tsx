@@ -177,6 +177,8 @@ interface ToolInspectorProps {
   onAddVfxLayer: (type: VfxEffectType) => void;
   /** Opens the searchable Effects Library sheet. */
   onOpenEffectsLibrary?: () => void;
+  /** Opens the Transitions browser (live previews, categories, favorites). */
+  onOpenTransitionsLibrary?: () => void;
   onSelectVfxLayer: (id: string) => void;
   onUpdateVfxLayer: (id: string, patch: Partial<VfxLayer>) => void;
   onDeleteVfxLayer: (id: string) => void;
@@ -287,6 +289,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   onPreviewTransitionCut,
   onAddVfxLayer,
   onOpenEffectsLibrary,
+  onOpenTransitionsLibrary,
   onSelectVfxLayer,
   onUpdateVfxLayer,
   onDeleteVfxLayer,
@@ -1434,6 +1437,20 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                   </button>
                 )}
               </div>
+
+              {onOpenTransitionsLibrary && (
+                <button
+                  type="button"
+                  onClick={onOpenTransitionsLibrary}
+                  className="w-full min-h-[52px] px-4 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-left flex items-center justify-between gap-3 shadow-[0_8px_24px_rgba(124,58,237,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <span>
+                    <span className="block text-sm font-bold">Browse all transitions</span>
+                    <span className="block text-[11px] text-white/80">Live previews, categories and favorites</span>
+                  </span>
+                  <Sparkles className="w-5 h-5 shrink-0" />
+                </button>
+              )}
 
               {/* Timeline Cut Switcher Pills */}
               {cutClips.length > 0 && (

@@ -5,8 +5,9 @@
  * scene, with the effect at the strength it gets when first applied. So the tile shows how the
  * effect really looks, not an illustration of it.
  */
-import type { VfxLayer, VideoClip } from '../types/editor';
-import { DEFAULT_ANIME_FX, ASSET_IMAGES } from '../data/presets';
+import type { TransitionType, VfxLayer, VideoClip } from '../types/editor';
+import { DEFAULT_ANIME_FX, ASSET_IMAGES, TRANSITION_PRESETS } from '../data/presets';
+import { getEffectiveTransitionWindow } from './transitionEngine';
 import { CLIP_FX_DEFAULT_AMOUNT, FILTER_DEFAULT_INTENSITY, type EffectEntry } from './effectRegistry';
 import { buildVfxLayer } from './effectPreview';
 
@@ -22,9 +23,14 @@ export const THUMB_STILL_TIME = 0.9;
 /** Image the sample scene uses (loaded before drawing still previews). */
 export const THUMB_SCENE_IMAGE = ASSET_IMAGES.cyberClutch;
 
-/** The sample clip and layers a tile draws for this effect. */
-export function buildEffectSample(entry: EffectEntry): { clips: VideoClip[]; vfxLayers: VfxLayer[] } {
-  const base: VideoClip = {
+/** What a preview tile draws: clips and layers, and which stretch of time it loops over. */
+export interface ThumbSample {
+  clips: VideoClip[];
+  vfxLayers: VfxLayer[];
+}
+
+function sampleClip(): VideoClip {
+  return {
     id: 'effect_thumb_clip',
     name: 'Sample',
     sourceType: 'procedural',
@@ -41,6 +47,11 @@ export function buildEffectSample(entry: EffectEntry): { clips: VideoClip[]; vfx
     volume: 0,
     animeFx: { ...DEFAULT_ANIME_FX },
   };
+}
+
+/** The sample clip and layers a tile draws for this effect. */
+export function buildEffectSample(entry: EffectEntry): ThumbSample {
+  const base = sampleClip();
   if (entry.kind === 'layer') {
     const layer = buildVfxLayer(entry.vfxType, { currentTime: 0, totalDuration: 600, id: 'effect_thumb_layer' });
     return { clips: [base], vfxLayers: [{ ...layer, startTime: 0, duration: 600 }] };
@@ -60,7 +71,44 @@ export function isAnimatedPreview(entry: EffectEntry): boolean {
 }
 
 /** Time inside the loop for a clock in ms, stepped to THUMB_FPS. */
-export function thumbLoopTime(nowMs: number): number {
+export function thumbLoopTime(nowMs: number, loopSec: number = THUMB_LOOP_SEC): number {
   const frame = Math.floor((nowMs / 1000) * THUMB_FPS);
-  return (frame / THUMB_FPS) % THUMB_LOOP_SEC;
+  return (frame / THUMB_FPS) % loopSec;
+}
+
+/** Length of the first sample clip in a transition preview (the cut is at this time). */
+export const TRANSITION_THUMB_CUT_SEC = 1;
+
+/**
+ * Transition preview: the arena scene cuts to a second scene with this transition, at the length
+ * and strength it gets when first picked. The tile loops from a moment before the cut to a
+ * moment after the transition ends.
+ */
+export function buildTransitionSample(id: TransitionType): ThumbSample & {
+  startSec: number;
+  loopSec: number;
+  stillSec: number;
+} {
+  const preset = TRANSITION_PRESETS.find((p) => p.id === id);
+  const a: VideoClip = { ...sampleClip(), id: 'transition_thumb_a', trimEnd: TRANSITION_THUMB_CUT_SEC, originalDuration: 600 };
+  const b: VideoClip = {
+    ...sampleClip(),
+    id: 'transition_thumb_b',
+    name: 'Sample B',
+    proceduralSceneId: 'domain_clash',
+    thumbnailUrl: ASSET_IMAGES.domainClash,
+    transitionIn: id,
+    transitionDuration: preset?.defaultDuration ?? 0.4,
+    transitionIntensity: preset?.defaultIntensity ?? 75,
+  };
+  const window = id === 'none' ? 0 : getEffectiveTransitionWindow(600, b.transitionDuration);
+  const before = 0.5;
+  const after = 0.6;
+  return {
+    clips: [a, b],
+    vfxLayers: [],
+    startSec: TRANSITION_THUMB_CUT_SEC - before,
+    loopSec: before + window + after,
+    stillSec: TRANSITION_THUMB_CUT_SEC + window * 0.5,
+  };
 }

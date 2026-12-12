@@ -113,6 +113,8 @@ export interface ColorGradingSettings {
   hue: number; // -180 to 180
   fade: number; // 0 to 100
   vignette: number; // 0 to 100
+  /** Film grain, 0 to 100 (Stage 5; missing in older projects = 0). */
+  grain?: number;
   curves?: ColorCurvesSettings;
   colorWheels?: ColorWheelsSettings;
   hsl?: {

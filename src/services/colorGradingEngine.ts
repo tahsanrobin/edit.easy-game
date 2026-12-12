@@ -881,6 +881,9 @@ interface GlGraderState {
 let glState: GlGraderState | null | undefined;
 let scratch2dCanvas: HTMLCanvasElement | null = null;
 let scopeAnalysisCanvas: HTMLCanvasElement | null = null;
+/** Picture sample the scopes read: 128 columns for the waveform, 160 rows so its traces are solid. */
+const SCOPE_SAMPLE_W = 128;
+const SCOPE_SAMPLE_H = 160;
 
 export function getReusableGradingBufferCanvas(
   width: number,
@@ -1188,10 +1191,34 @@ export interface ColorScopesAnalysis {
   pixelCount: number;
   shadowClipPct: number;
   highlightClipPct: number;
+  /**
+   * Waveform / RGB parade: for each picture column (left to right), how many pixels sit at each
+   * brightness level. Index = column * WAVEFORM_LEVELS + level (level 0 = black).
+   */
+  waveformColumns: number;
+  waveLuma: Uint16Array;
+  waveRed: Uint16Array;
+  waveGreen: Uint16Array;
+  waveBlue: Uint16Array;
+  /** Highest count in any waveform cell (for brightness scaling). */
+  waveformMax: number;
 }
 
-export function analyzePixelBufferScopes(rgba: Uint8ClampedArray): ColorScopesAnalysis {
+/** Brightness levels per waveform column. */
+export const WAVEFORM_LEVELS = 64;
+
+export function analyzePixelBufferScopes(rgba: Uint8ClampedArray, width?: number): ColorScopesAnalysis {
   const luma = new Uint32Array(256);
+  const totalPixels = Math.floor(rgba.length / 4);
+  const columns = Math.max(1, Math.min(totalPixels, Math.round(width ?? Math.sqrt(totalPixels)) || 1));
+  const waveLuma = new Uint16Array(columns * WAVEFORM_LEVELS);
+  const waveRed = new Uint16Array(columns * WAVEFORM_LEVELS);
+  const waveGreen = new Uint16Array(columns * WAVEFORM_LEVELS);
+  const waveBlue = new Uint16Array(columns * WAVEFORM_LEVELS);
+  const levelOf = (v: number) => (v * WAVEFORM_LEVELS) >> 8; // 0..255 -> 0..63
+  const bump = (arr: Uint16Array, idx: number) => {
+    if (arr[idx] < 65535) arr[idx]++;
+  };
   const red = new Uint32Array(256);
   const green = new Uint32Array(256);
   const blue = new Uint32Array(256);
@@ -1216,6 +1243,11 @@ export function analyzePixelBufferScopes(rgba: Uint8ClampedArray): ColorScopesAn
     if (y <= 4) shadowClip++;
     if (y >= 251) highlightClip++;
 
+    const col = ((i >> 2) % columns) * WAVEFORM_LEVELS;
+    bump(waveLuma, col + levelOf(y));
+    bump(waveRed, col + levelOf(r));
+    bump(waveGreen, col + levelOf(g));
+    bump(waveBlue, col + levelOf(b));
     // Rec.601 Cb / Cr (-0.5..0.5) mapped onto 64x64 vectorscope grid
     const rf = r / 255;
     const gf = g / 255;
@@ -1242,7 +1274,19 @@ export function analyzePixelBufferScopes(rgba: Uint8ClampedArray): ColorScopesAn
     if (vectorscopeGrid[i] > vectorscopeMax) vectorscopeMax = vectorscopeGrid[i];
   }
 
+  let waveformMax = 1;
+  for (let i = 0; i < waveLuma.length; i++) {
+    const m = Math.max(waveLuma[i], waveRed[i], waveGreen[i], waveBlue[i]);
+    if (m > waveformMax) waveformMax = m;
+  }
+
   return {
+    waveformColumns: columns,
+    waveLuma,
+    waveRed,
+    waveGreen,
+    waveBlue,
+    waveformMax,
     luma,
     red,
     green,
@@ -1262,14 +1306,14 @@ export function analyzeCanvasScopes(sourceCanvas: HTMLCanvasElement): ColorScope
 
   if (!scopeAnalysisCanvas) {
     scopeAnalysisCanvas = document.createElement('canvas');
-    scopeAnalysisCanvas.width = 96;
-    scopeAnalysisCanvas.height = 96;
+    scopeAnalysisCanvas.width = SCOPE_SAMPLE_W;
+    scopeAnalysisCanvas.height = SCOPE_SAMPLE_H;
   }
   const ctx = scopeAnalysisCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
 
-  ctx.clearRect(0, 0, 96, 96);
-  ctx.drawImage(sourceCanvas, 0, 0, 96, 96);
-  const data = ctx.getImageData(0, 0, 96, 96).data;
-  return analyzePixelBufferScopes(data);
+  ctx.clearRect(0, 0, SCOPE_SAMPLE_W, SCOPE_SAMPLE_H);
+  ctx.drawImage(sourceCanvas, 0, 0, SCOPE_SAMPLE_W, SCOPE_SAMPLE_H);
+  const data = ctx.getImageData(0, 0, SCOPE_SAMPLE_W, SCOPE_SAMPLE_H).data;
+  return analyzePixelBufferScopes(data, SCOPE_SAMPLE_W);
 }

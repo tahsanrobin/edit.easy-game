@@ -44,6 +44,7 @@ import {
   hslToRgb01,
   parseCubeLut,
   wheelCoordsToHueDeg,
+  WAVEFORM_LEVELS,
   type ColorScopesAnalysis,
 } from '../../services/colorGradingEngine';
 import type { GradeCompareMode } from './VideoPreview';
@@ -61,7 +62,8 @@ export const COLOR_GRADE_CONTROLS: Array<{
     | 'sharpness'
     | 'hue'
     | 'fade'
-    | 'vignette';
+    | 'vignette'
+    | 'grain';
   label: string;
   min: number;
   max: number;
@@ -79,6 +81,7 @@ export const COLOR_GRADE_CONTROLS: Array<{
   { key: 'hue', label: 'Hue', min: -180, max: 180, unit: '°' },
   { key: 'fade', label: 'Fade', min: 0, max: 100 },
   { key: 'vignette', label: 'Vignette', min: 0, max: 100 },
+  { key: 'grain', label: 'Film grain', min: 0, max: 100 },
 ];
 
 type StudioSection = 'looks' | 'basic' | 'curves' | 'wheels' | 'hsl' | 'lut';
@@ -116,7 +119,90 @@ interface ColorGradingStudioProps {
   onDeleteUserPreset: (id: string) => void;
 }
 
-// ---------- Live Scopes Renderer (Histogram + Vectorscope) ----------
+// ---------- Live Scopes Renderer (Histogram, Vectorscope, Waveform, RGB Parade) ----------
+
+type ScopeView = 'both' | 'histogram' | 'vectorscope' | 'waveform' | 'parade';
+
+const WAVE_W = 288;
+const WAVE_H = 128;
+
+/**
+ * Waveform (one brightness trace per picture column, left to right) or RGB parade (the red,
+ * green and blue traces side by side). Brighter dots = more pixels at that brightness.
+ */
+function drawWaveformScope(ctx: CanvasRenderingContext2D, scopes: ColorScopesAnalysis, parade: boolean) {
+  const img = ctx.createImageData(WAVE_W, WAVE_H);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = 8;
+    d[i + 1] = 7;
+    d[i + 2] = 13;
+    d[i + 3] = 255;
+  }
+  const cols = scopes.waveformColumns;
+  const plot = (bins: Uint16Array, x0: number, width: number, rgb: [number, number, number]) => {
+    // Scale by the typical busy cell, not the single busiest one (black bars or a flat sky would
+    // otherwise dim everything else).
+    let sum = 0;
+    let lit = 0;
+    for (let i = 0; i < bins.length; i++) {
+      if (bins[i]) {
+        sum += bins[i];
+        lit++;
+      }
+    }
+    const ref = Math.max(1, (lit ? sum / lit : 1) * 2.5);    for (let x = 0; x < width; x++) {
+      const col = Math.min(cols - 1, Math.floor((x / width) * cols));
+      for (let level = 0; level < WAVEFORM_LEVELS; level++) {
+        const count = bins[col * WAVEFORM_LEVELS + level];
+        if (!count) continue;
+        // Gentle curve: busy levels glow, a few stray pixels stay faint (no speckle).
+        const k = Math.min(1, 0.12 + Math.pow(count / ref, 0.6) * 0.95);
+        const yTop = Math.round(WAVE_H - ((level + 1) / WAVEFORM_LEVELS) * WAVE_H);
+        const yBottom = Math.round(WAVE_H - (level / WAVEFORM_LEVELS) * WAVE_H);
+        for (let y = yTop; y < yBottom; y++) {
+          const p = (y * WAVE_W + x0 + x) * 4;
+          d[p] = Math.min(255, d[p] + rgb[0] * k);
+          d[p + 1] = Math.min(255, d[p + 1] + rgb[1] * k);
+          d[p + 2] = Math.min(255, d[p + 2] + rgb[2] * k);
+        }
+      }
+    }
+  };
+  if (parade) {
+    const third = Math.floor(WAVE_W / 3);
+    plot(scopes.waveRed, 0, third - 2, [251, 90, 110]);
+    plot(scopes.waveGreen, third + 1, third - 2, [52, 211, 120]);
+    plot(scopes.waveBlue, third * 2 + 2, third - 2, [80, 150, 255]);
+  } else {
+    plot(scopes.waveLuma, 0, WAVE_W, [205, 190, 255]);
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Guide lines at 0 / 25 / 50 / 75 / 100 % brightness.
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  ctx.font = '600 8px "JetBrains Mono", monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.textBaseline = 'top';
+  for (const pct of [0, 25, 50, 75, 100]) {
+    const y = Math.round(WAVE_H - (pct / 100) * (WAVE_H - 1)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(WAVE_W, y);
+    ctx.stroke();
+    if (pct > 0 && pct < 100) ctx.fillText(String(pct), 2, y + 1);
+  }
+  if (parade) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    for (const x of [Math.floor(WAVE_W / 3), Math.floor((WAVE_W * 2) / 3)]) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, WAVE_H);
+      ctx.stroke();
+    }
+  }
+}
 
 const LiveScopesPanel: React.FC<{
   scopes: ColorScopesAnalysis | null;
@@ -124,7 +210,16 @@ const LiveScopesPanel: React.FC<{
 }> = ({ scopes }) => {
   const histCanvasRef = useRef<HTMLCanvasElement>(null);
   const vecCanvasRef = useRef<HTMLCanvasElement>(null);
-  const [scopeView, setScopeView] = useState<'both' | 'histogram' | 'vectorscope'>('both');
+  const waveCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [scopeView, setScopeView] = useState<ScopeView>('both');
+
+  useEffect(() => {
+    const canvas = waveCanvasRef.current;
+    if (!canvas || !scopes || (scopeView !== 'waveform' && scopeView !== 'parade')) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawWaveformScope(ctx, scopes, scopeView === 'parade');
+  }, [scopes, scopeView]);
 
   useEffect(() => {
     const canvas = histCanvasRef.current;
@@ -294,6 +389,8 @@ const LiveScopesPanel: React.FC<{
               { id: 'both', label: 'Both' },
               { id: 'histogram', label: 'Hist' },
               { id: 'vectorscope', label: 'Vec' },
+              { id: 'waveform', label: 'Wave' },
+              { id: 'parade', label: 'Parade' },
             ] as const
           ).map((mode) => (
             <button
@@ -343,6 +440,27 @@ const LiveScopesPanel: React.FC<{
               width={140}
               height={140}
               className="w-28 h-28 rounded-full block"
+            />
+          </div>
+        )}
+
+        {(scopeView === 'waveform' || scopeView === 'parade') && (
+          <div className="rounded-xl bg-[#08070d] border border-white/8 p-2 space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-[#9d94ba]">
+              <span>{scopeView === 'parade' ? 'RGB Parade' : 'Waveform'}</span>
+              <span className="font-mono-tabular">{scopeView === 'parade' ? 'R · G · B' : 'left → right'}</span>
+            </div>
+            <canvas
+              ref={waveCanvasRef}
+              width={WAVE_W}
+              height={WAVE_H}
+              role="img"
+              aria-label={
+                scopeView === 'parade'
+                  ? 'RGB parade: red, green and blue brightness across the picture'
+                  : 'Waveform: brightness across the picture from left to right'
+              }
+              className="w-full h-32 rounded-lg block"
             />
           </div>
         )}
@@ -1467,7 +1585,7 @@ export const ColorGradingStudio: React.FC<ColorGradingStudioProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {COLOR_GRADE_CONTROLS.map((ctrl) => {
-              const val = grade[ctrl.key];
+              const val = grade[ctrl.key] ?? 0;
               return (
                 <div
                   key={ctrl.key}
